@@ -1,0 +1,98 @@
+# Review Helper
+
+Anime review tables, without the Python shell. A small local web app: it reads your `Anime.txt`, draws it as
+graphs, and replaces the old question-by-question script with a keyboard-friendly wizard that produces the
+**exact same grid table** (same columns, same `tabulate` call) you already paste into `Anime.txt`.
+
+Nothing leaves your computer: it is a Flask server bound to `127.0.0.1`, and Chart.js is bundled (no CDN).
+
+```
+pip install -r requirements.txt
+python run.py            # opens http://127.0.0.1:8799  (Windows: double-click start.bat)
+```
+
+The original script is untouched in `legacy/TableAnimeFormatting.py`.
+
+## Where did each old command go?
+
+| Old command | Now |
+|---|---|
+| `t` Table | **New review** – an 8-step wizard (Scores · Ratings · Watching · Scenes · Music · Reviews · Arcs · Finish), auto-saved as a draft |
+| `s` Search (`Series; Season 1; Review`) | **Calibrate → Look something up** (same syntax) and a search box inside the Ratings step |
+| "close to X" confirm loops | A live panel + number-line ladder next to the rating box; also **Calibrate → Rating ladder** |
+| Average-review comparison with `pillars` colours | Scatter chart + match list in the Reviews step; colours are now tags you can edit on a show's page (`data/pillars.json`) |
+| `uw` Unwinder | **Tools → Unwinder** (any pasted table) and the *Stored text* section of every show page |
+| `f` Review formatting | **Tools → Review templates**, and "Insert template" buttons inside the wizard |
+| `fs` Format scenes (listed in the old menu, but never implemented) | **Tools → Format scenes**, and Step 4 |
+| music formatter (`f` per installment) | Built into Step 5, also **Tools → Music formatter** |
+| `rf` file renamers (episodes, music) | **Tools → File renamers** – with a folder browser and a preview before anything is renamed |
+| `output.txt` | "Save output.txt", or **Add to Anime.txt** directly (a copy goes to `backups/` first) |
+
+New: dashboard (ranking, official-vs-average scatter, exact 0→10 episode-score distribution, volatility range
+chart, category spread, music and pace charts), library with full-text search, per-show pages (every card folds away;
+episode curve with ±σ band and grade-coloured favourite-scene stars – click a point to read that episode's review;
+arcs with an MVP pie per arc; scenes coloured C- → S++; bingeability meters; category radar; music; history), and a
+calibrate page whose graph shows all your overall ratings and zooms in on the score you type, plus a compare view
+where you can pick individual seasons (even two seasons of the same show).
+
+## Added in the second round
+
+* **Dashboard.** Episode-score distribution is exact: bars are centred on each 0.25 step from 0 to 10, the counts and mean/median are
+  printed under it (the first version lumped everything below 3.0 into the 3.0 bar, which is why it disagreed with other tools).
+  Volatility chart: lowest→highest episode per show, ◆ = mean, colour = σ. Music worthiness is a compact lollipop list.
+* **Show pages.** Collapsible cards (remembered), reviews in their own card, no clipping of 10s, MVP pie per arc (the table stores each
+  arc's top four MVPs, so older shows show up to four slices), scene colours by grade, bingeability meter (per installment and overall,
+  with "faster than N% of your other shows").
+* **Calibrate.** Zooming dot graph; Compare shows with per-show season picking.
+* **New review.** Whole-show rewatches (earlier overall rating + date → a rewatchability factor appended to the Average History);
+  preliminary asps tables are copyable in your old console format; pillar-priority category plot you can zoom per category;
+  MVPs live in the Arcs step; the Summary adds Average σ, arcs (with pies) and the Average-review radar.
+* **File renamers.** Reads folders with `os.scandir` and Windows long-path prefixes (names over 260 characters used to be silently
+  invisible to `Path.is_file()`), accepts pasted "Copy as path" strings, and explains *why* when it finds nothing.
+
+## Keyboard
+
+`Enter` next field · `Ctrl+Enter` / `Alt+→` next step · `Alt+←` back · `Alt+V` paste scores from the clipboard (step 1) ·
+`/` focus the library filter · ↑/↓ nudge the score in Calibrate.
+
+## Things you told me about
+
+* **Kanji.** Parsing only relies on the `|` separators, never on character positions, and new tables are
+  written with `wcwidth`, so Japanese titles stay aligned. (Your existing `Anime.txt` has 119 table lines where
+  kanji or ’ made the borders drift; they parse fine and are never rewritten.)
+* **~230 characters per Review line.** New reviews are wrapped at 230 *display* columns (Settings → Review width).
+  Lines that already fit – e.g. reviews you pasted pre-wrapped – are left exactly as they are.
+* **Few clicks.** Everything is reachable with the keyboard, drafts survive a closed tab, and the one thing that
+  used to need the clipboard (the per-episode scores) is one shortcut (`Alt+V`) – or just paste into the box.
+
+## Behaviour I changed on purpose (all of these were bugs or crashes)
+
+* Rewatchability measured every installment against the *first* installment's end date and let watches/dates
+  leak between installments; it also divided by zero for a same-day rewatch. Fixed (same formula otherwise –
+  checked against the old function on 400 random inputs).
+* `Watches: [...]]` had a stray bracket; `format_words` ("Official MVPs by count") reset its own list and printed
+  nothing useful; mixing known and unknown watch dates crashed. Fixed.
+* The `pillars` table used `Humour`, `Fan-service`, `Worldbuilding`, which never matched the real category names
+  (`Humor`, `Fan-service Toleration`, `World-building`), so those colours never showed. They are matched now.
+* Category scores written as `4.25/10` (no spaces) were silently dropped by the old regex; they are read now.
+* Scene ids like `s12e5` / `s1p10e3` only worked for single digits; any number works now. `ova`/`mov` kept.
+* The file renamers reused a stale variable between files, followed directory order instead of natural order
+  ("Episode 2" before "Episode 10") and could choke on `? * < > |` in titles. Fixed, and nothing happens before you
+  confirm a preview.
+* Spelling: `Ludicruous` → `Ludicrous` (it does not occur in your database).
+
+Anything not listed above behaves like the old script; `tests/test_fidelity.py` loads the original functions
+straight out of `legacy/` and compares them with the new ones (bingeability, rewatchability, close-show selection,
+table parsing of all 85 rows, category extraction, music file naming, wrapping).
+
+## Layout
+
+```
+run.py  start.bat  requirements.txt
+review_helper/   database.py  analysis.py  scoring.py  tablegen.py  wizard.py  reviews.py  scenes.py
+                 music.py  arcs.py  renamer.py  pillars.py  config.py  server.py
+web/             index.html  css/app.css  js/ (views/…)  vendor/chart.umd.js
+data/            pillars.json (migrated from the old script)   settings.json (created on first save)
+tests/           python tests/test_fidelity.py   python tests/test_app.py   (or: pytest)
+legacy/          the original script
+```

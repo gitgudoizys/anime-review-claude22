@@ -1,0 +1,215 @@
+{
+ "tags": {
+  "shallow": {
+   "label": "shallow+…",
+   "color": "#ff8177"
+  },
+  "shallow-comedy": {
+   "label": "shallow+… (comedy)",
+   "color": "#fffa66"
+  },
+  "meaningful": {
+   "label": "meaningful+…",
+   "color": "#7b6dd8"
+  },
+  "meaningful-comedy": {
+   "label": "meaningful+… (comedy)",
+   "color": "#7dced9"
+  },
+  "slow": {
+   "label": "slow+…",
+   "color": "#02bc3f"
+  },
+  "custom-ff4d62": {
+   "label": "custom",
+   "color": "#ff4d62"
+  },
+  "custom-d32c1f": {
+   "label": "custom",
+   "color": "#d32c1f"
+  },
+  "custom-d32248": {
+   "label": "custom",
+   "color": "#d32248"
+  },
+  "custom-ff6b0a": {
+   "label": "custom",
+   "color": "#ff6b0a"
+  }
+ },
+ "map": {
+  "Angel Beats!": {
+   "Season 1": {
+    "World-building": "custom-ff4d62",
+    "Humor": "shallow-comedy",
+    "Non-Plot": "shallow-comedy",
+    "Characters": "shallow-comedy",
+    "Dialogue": "meaningful-comedy"
+   }
+  },
+  "Akashic Records of Bastard Magic Instructor": {
+   "Season 1": {
+    "Main": "custom-d32c1f",
+    "Story / Plot": "shallow",
+    "Characters": "shallow",
+    "Humor": "shallow-comedy"
+   }
+  },
+  "BlueLock": {
+   "Season 1": {
+    "Main": "shallow",
+    "Characters": "shallow",
+    "Dialogue": "shallow"
+   },
+   "Season 2": {
+    "Visuals": "meaningful"
+   }
+  },
+  "Daily Lives": {
+   "Season 1": {
+    "Main": "shallow-comedy"
+   }
+  },
+  "Dandadan": {
+   "Season 1": {
+    "Main": "shallow",
+    "Fan-service Toleration": "shallow",
+    "Humor": "shallow"
+   }
+  },
+  "Heaven's Design Team": {
+   "Season 1": {
+    "Humor": "shallow-comedy",
+    "Characters": "shallow-comedy",
+    "Enjoyment": "shallow-comedy"
+   }
+  },
+  "The Wrong Way to Use Healing Magic": {
+   "Season 1": {
+    "Main": "shallow",
+    "Visuals": "shallow-comedy"
+   }
+  },
+  "In/Spectre": {
+   "Season 1": {
+    "Story / Plot": "shallow"
+   }
+  },
+  "Mato Seihei no Slave": {
+   "Season 1": {
+    "Fan-service Toleration": "shallow"
+   }
+  },
+  "Metallic Rouge": {
+   "Season 1": {
+    "Humor": "shallow",
+    "Fan-service Toleration": "shallow",
+    "World-building": "shallow",
+    "Main": "meaningful",
+    "Enjoyment": "meaningful"
+   }
+  },
+  "Next Senki Ehrgeiz": {
+   "Season 1": {
+    "World-building": "shallow",
+    "Visuals": "meaningful",
+    "Enjoyment": "slow"
+   }
+  },
+  "Nabari no Ou": {
+   "Season 1": {
+    "World-building": "shallow",
+    "Dialogue": "shallow-comedy",
+    "Visuals": "meaningful",
+    "Story / Plot": "slow"
+   }
+  },
+  "I May Be A Guild Receptionist... [DROPPED]": {
+   "Season 1": {
+    "Main": "shallow",
+    "Story / Plot": "shallow",
+    "Fan-service Toleration": "shallow",
+    "Characters": "shallow"
+   }
+  },
+  "Spice and Wolf": {
+   "Season 1": {
+    "World-building": "meaningful",
+    "Main": "slow",
+    "Humor": "slow"
+   },
+   "Season 2": {
+    "Non-Plot": "shallow",
+    "Visuals": "meaningful"
+   },
+   "Season 3": {
+    "Enjoyment": "meaningful",
+    "Humor": "shallow-comedy",
+    "Visuals": "shallow-comedy"
+   }
+  },
+  "Takt op.Destiny": {
+   "Season 1": {
+    "Main": "shallow",
+    "Enjoyment": "shallow",
+    "Non-Plot": "shallow"
+   }
+  },
+  "The Melancholy of Haruhi Suzumiya": {
+   "Season 1": {
+    "Characters": "shallow-comedy",
+    "Story / Plot": "slow"
+   },
+   "Season 2": {
+    "Non-Plot": "shallow",
+    "Characters": "shallow-comedy",
+    "Story / Plot": "slow"
+   },
+   "Movie 1": {
+    "Visuals": "meaningful",
+    "Fan-service Toleration": "shallow",
+    "Story / Plot": "slow"
+   }
+  },
+  "Vampire Dies In No Time": {
+   "Season 1": {
+    "Enjoyment": "shallow-comedy",
+    "Main": "shallow-comedy",
+    "Humor": "shallow-comedy",
+    "Dialogue": "meaningful-comedy"
+   }
+  },
+  "Vatican Miracle Examiners": {
+   "Season 1": {
+    "Non-Plot": "shallow",
+    "Humor": "shallow-comedy",
+    "Main": "shallow",
+    "Story / Plot": "shallow",
+    "Characters": "shallow"
+   }
+  },
+  "Wistoria: Wand and Sword": {
+   "Season 1": {
+    "Visuals": "shallow",
+    "World-building": "shallow",
+    "Main": "shallow",
+    "Story / Plot": "shallow",
+    "Non-Plot": "shallow",
+    "Characters": "custom-d32248",
+    "Dialogue": "shallow"
+   }
+  },
+  "Isekai Shikkaku [DROPPED]": {
+   "Season 1": {
+    "Characters": "shallow",
+    "Main": "shallow-comedy",
+    "Humor": "custom-ff6b0a",
+    "Dialogue": "shallow-comedy",
+    "Enjoyment": "shallow-comedy"
+   }
+  },
+  "Log Horizon": {
+   "Season 1": {}
+  }
+ }
+}
