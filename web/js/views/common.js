@@ -1,3 +1,4 @@
+import { catalogue } from '../epgraphs/print.js';
 import { h, scoreColor, scorePill, fmt } from '../ui.js';
 import { getSparkStyle, sparkGraph } from '../epgraphs/index.js';
 import { CATEGORIES } from '../charts.js';
@@ -147,8 +148,9 @@ export function showCard(s) {
       h('div', { class: 'grow' }, s.episodes_per_day != null ? bingeMeter(s.episodes_per_day, '', { compact: true }) : null),
       s.dropped ? h('span', { class: 'pill dropped' }, 'dropped') : null,
       h('span', { class: 'badge' }, `${s.episodes ?? '?'} eps`)),
+    h('div',{class:'rh-kicker'},catalogue(s.name)),
     h('div', { class: 'ttl' }, s.title),
-    (() => { const inst = s.installment_scores || (s.spark && s.spark.length ? [s.spark] : []), st = getSparkStyle(); return st === 'classic' ? spark(inst) : sparkGraph(st, inst); })(),
+    (() => { const inst = s.installment_scores || (s.spark && s.spark.length ? [s.spark] : []), st = getSparkStyle(); return st === 'classic' ? spark(inst) : sparkGraph(st, inst, {identity:s.name}); })(),
     h('div', { class: 'row', style: { alignItems: 'center', gap: '10px', flexWrap: 'nowrap' } },
       h('div', { class: 'biasblock' }, h('span', { class: 'small muted' }, 'Bias'), biasEl),
       h('div', { class: 'grow', style: { display: 'flex', justifyContent: 'center' } }, rose(s.categories, s.rating)),

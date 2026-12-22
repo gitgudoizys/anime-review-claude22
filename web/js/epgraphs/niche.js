@@ -38,7 +38,7 @@ export const NICHE = [
       const scores = SHAPES.map(([nm, d, f]) => ({ nm, d, f, r: pearson(res, Array.from({ length: M }, (_, i) => f(i / (M - 1)))) })), best = scores.reduce((a, b) => (b.r > a.r ? b : a));
       svg.append(K.axes(pl, { gridOp: 0.3, dash: '2 5' }), K.dividers(pl, { labelY: pl.bottom - 6 }));
       P.pts.forEach((p, i) => svg.append(S('circle', { cx: r2(pl.x(i)), cy: r2(pl.y(p.s)), r: 2.6, fill: scoreColor(p.s), 'fill-opacity': 0.55, 'pointer-events': 'none' })));
-      svg.append(S('path', { d: monotone(sm.map((v, i) => ({ x: pl.x(i), y: pl.y(v) }))), fill: 'none', stroke: K.c.accent2, 'stroke-width': 4, 'stroke-linecap': 'round', style: { filter: `drop-shadow(0 0 6px ${K.c.accent2})` }, 'pointer-events': 'none' }), K.hits(pl));
+      svg.append(S('path', { d: monotone(sm.map((v, i) => ({ x: pl.x(i), y: pl.y(v) }))), fill: 'none', stroke: K.c.accent2, 'stroke-width': 4, 'stroke-linecap': 'round', 'pointer-events': 'none' }), K.hits(pl));
       P.pts.forEach((p, i) => { if (p.scene || p.nine) svg.append(K.dot(pl.x(i), pl.y(p.s), p, 3.6)); });
       svg.append(T(pl.l, 20, `Closest basic shape: ${best.nm}`, { 'font-size': 16, 'font-weight': 700, fill: K.c.text }), T(pl.l, 38, `${best.d} · correlation ${fmt(best.r, 2)} · the six shapes from Reagan et al. 2016:`, { 'font-size': 11 }));
       const tw = Math.min(88, (K.w - 2 * 14 - 5 * 8) / 6), th = 34; scores.forEach((sc, i) => { const x = 14 + i * (tw + 8), y = 48, hit = sc === best;

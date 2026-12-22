@@ -8,13 +8,14 @@ import { makeHost, mean, sdev } from './kit.js';
 import { MINIMAL } from './minimal.js';
 import { STYLISH } from './stylish.js';
 import { FRESH } from './fresh.js';
+import { STUDIES } from './studies.js';
 import { NICHE } from './niche.js';
 
 export const GROUPS = [['stylish', 'Stylish'], ['niche', 'Analytical & creative']];
-const CLASSIC = { id: 'classic', group: 'classic', name: 'Classic (current)', classic: true, compact: true,
+const CLASSIC = { id: 'classic', group: 'classic', name: 'Classic', classic: true, compact: true,
   blurb: 'The Chart.js line you have today: ±σ band, official/average lines, favourite-scene stars, 9+ rings.' };
-const ALL = [CLASSIC, ...MINIMAL, ...STYLISH, ...NICHE, ...FRESH];
-const SMALL = ['classic', 'lollipop', 'mountains', 'spiral', 'dartboard', 'river'];
+const ALL = [CLASSIC, ...STUDIES, ...MINIMAL, ...STYLISH, ...NICHE, ...FRESH];
+const SMALL = ['classic', 'fingerprint', 'lollipop', 'mountains', 'spiral', 'dartboard', 'river'];
 export const STYLES = ALL.filter(s => s.id !== 'lollipop');
 export const SPARK_STYLES = ALL.filter(s => SMALL.includes(s.id));
 export const styleById = (id) => ALL.find(s => s.id === id) || CLASSIC;

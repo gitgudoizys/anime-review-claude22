@@ -5,7 +5,7 @@ import { dashboard, library } from './views/dashboard.js';
 import { showView } from './views/show.js';
 import { calibrate } from './views/calibrate.js';
 
-const NAV = [['#/', '▦', 'Dashboard'], ['#/library', '☰', 'Library'], ['#/calibrate', '⚖', 'Calibrate'], ['#/styles', '🎨', 'Graph styles'], ['#/new', '✎', 'New review'], ['#/tools', '🛠', 'Tools'], ['#/settings', '⚙', 'Settings']];
+const NAV = [['#/', 'Dashboard'], ['#/library', 'Library'], ['#/calibrate', 'Calibrate'], ['#/styles', 'Graph styles'], ['#/new', 'New review'], ['#/tools', 'Tools'], ['#/settings', 'Settings']];
 let views = {};
 async function lazy(name) { return (views[name] ||= await import(`./views/${name}.js`)); }
 
@@ -36,7 +36,7 @@ async function route() {
 async function init() {
   registerPlugins(); theme();
   matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { theme(); route(); });
-  $('#nav').append(...NAV.map(([href, ico, label]) => h('a', { href }, h('span', { class: 'ico' }, ico), label)));
+  $('#nav').append(...NAV.map(([href, label], i) => h('a', { href }, h('span', { class: 'ico' }, String(i+1).padStart(2,'0')), label)));
   try {
     const c = await get('config');
     $('#dbstatus').replaceChildren(h('div', {}, c.database_exists ? '● database' : '○ database missing'), h('div', { style: { opacity: .7 } }, c.database_path));

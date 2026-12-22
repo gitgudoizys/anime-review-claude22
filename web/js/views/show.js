@@ -3,7 +3,9 @@ import { get, post } from '../api.js';
 import { chartBox, episodeChart, overlayEpisodeChart, radarChart, musicChart, destroyCharts, pal, CATEGORIES, mvpPie, nameColors } from '../charts.js';
 import { card, collapsible, bingeMeter, loading } from './common.js';
 import { gradeRank, gradeColor, gradeStyle, tagToInstallment } from '../grades.js';
-import { episodeView } from '../epgraphs/index.js';
+import { selection } from '../epgraphs/selection.js';
+import { catalogue } from '../epgraphs/print.js';
+import { episodeGraph, getEpisodeStyle, STYLES } from '../epgraphs/index.js';
 
 export async function showView(root, name) {
   root.append(loading());
@@ -16,12 +18,12 @@ export async function showView(root, name) {
   let sel = 'all', focusEp = null, sceneOrder = 'episode';
   let hideScenes = false, overlayMode = false;
   const catOverlays = [];
-  let cum = 0; insts.forEach(i => { i.globalStart = cum; cum += i.episodes || 0; });
-
-  // best graded favourite scene per episode, per installment (for the star colours)
-  const gradeMap = {};
-  (avg.scenes || []).forEach(sc => { const nm = tagToInstallment(sc.tag); if (!nm || !sc.grade || gradeRank(sc.grade) < 0) return;
-    const m = (gradeMap[nm] ||= {}); if (!m[sc.ep] || gradeRank(sc.grade) > gradeRank(m[sc.ep])) m[sc.ep] = sc.grade.toUpperCase(); });
+  let active = getEpisodeStyle();
+  const portrait = h('div', {class:'rh-mark'});
+  const profileLabel = h('button', {class:'rh-profile-link', onClick:()=>{
+    active='archetype'; overlayMode=false; draw();
+    body.querySelector('.collapsible')?.setOpen(true);
+  }});
 
   const body = h('div', {});
   const tabs = h('div', { class: 'tabs' });
@@ -33,9 +35,16 @@ export async function showView(root, name) {
   const hist = avg.history || {};
   const others = all.filter(x => x.name !== a.name && x.episodes_per_day != null);
   const faster = hist.episodes_per_day != null && others.length ? Math.round(others.filter(x => x.episodes_per_day < hist.episodes_per_day).length / others.length * 100) : null;
-  root.append(h('div', { class: 'page fade' },
-    h('div', { class: 'row between' }, h('a', { href: '#/library', class: 'muted' }, '← Library')),
-    h('div', { class: 'row', style: { gap: '16px', margin: '6px 0 4px' } }, h('h1', { style: { margin: 0 } }, a.title), scorePill(a.rating), a.dropped ? h('span', { class: 'pill dropped' }, 'dropped') : null),
+  const cover = h('div',{class:'rh-cover'},
+    portrait,
+    h('div',{class:'rh-cover-copy'},
+      h('div',{class:'rh-kicker'},catalogue(a.name),'   /   ',a.dropped?'DROPPED':'SERIES'),
+      h('h1',{},a.title),profileLabel),
+    h('div',{class:'rh-rating'},h('span',{class:'rh-kicker'},'Official'),h('strong',{},fmt(a.rating))));
+  root.append(h('div', { class: 'page fade rh-edition' },
+    h('div', { class: 'row between' }, h('a', { href: '#/library', class: 'muted' }, '← Library'),
+      h('a',{href:'#/styles?show='+encodeURIComponent(name)},'Graph styles ↗')),
+    cover,
     h('div', { class: 'row between', style: { alignItems: 'flex-start', marginBottom: '18px' } },
       h('p', { class: 'sub', style: { margin: 0 } }, [`${insts.length} installment${insts.length === 1 ? '' : 's'}`, `${avg.episodes ?? '?'} episodes`,
         avg.nine_plus ? `${avg.nine_plus.pct}% 9+` : null, avg.tens ? `${avg.tens.pct}% perfect 10s` : null, hist.days != null ? `${hist.days} days` : null].filter(Boolean).join(' · ')),
@@ -43,34 +52,41 @@ export async function showView(root, name) {
     tabs, body));
   drawTabs();
 
-  function episodeCells(cur) {
-    return h('div', { class: 'epcells-wrap' }, cur.map(i => h('div', { class: 'epcells-inst' },
-      h('div', { class: 'small muted' }, i.installment),
-      h('div', { class: 'epcells' }, i.scores.map((s, k) => h('span', { class: 'epcell', title: `${i.installment} · Episode ${k + 1}: ${s}`, style: { background: scoreColor(s) } }, (+s.toFixed(2)).toString()))))));
+  function episodeCells(items,open) {
+    return h('div',{class:'rh-sheets'},items.map((it,k)=>h('section',{},
+      h('div',{class:'rh-slate'},it.name,h('span',{},it.scores.length+' cuts')),
+      h('div',{class:'rh-cuts'},it.scores.map((s,i)=>{
+        const id=i+1, grade=it.sceneGrades[id], times=it.stamps[id]||[];
+        return h('button',{type:'button',class:'rh-cut'+(s>=9?' rh-nine':''),onClick:()=>open(k,id),
+          title:`${it.name} · Episode ${id} · ${s}  ${times.join(' / ')}`},
+          h('span',{},'E'+String(id).padStart(2,'0')),h('strong',{},s.toFixed(2)),
+          h('small',{},grade|| (it.scenes.includes(id)?'✦':' ')),
+          h('time',{},times[0]||' ',times.length>1?' +':''));
+      })))));
   }
 
   function draw() {
     destroyCharts(); clear(body);
-    const idx = sel === 'all' ? insts.map((_, k) => k) : [sel];
-    const cur = idx.map(k => insts[k]);
+    const {cur,items,opts,byArc}=selection(a,all,sel,hideScenes);
     const sections = [];
-
-    // ---- episodes (chart) and reviews (reader) are two separate fold-away cards
-    const items = cur.map(i => ({ name: i.installment, scores: i.scores, official: i.score, avg: i.avg, deviation: i.deviation, globalStart: i.globalStart,
-      scenes: i.scenes.map(s => s.ep), sceneGrades: gradeMap[i.installment] || {}, reviews: i.review_episodes, nine: i.nine_plus }));
+    clear(portrait).append(episodeGraph('fingerprint',items,{...opts,compact:true,height:142}));
+    profileLabel.textContent=opts.profile.name+' ↗';
     const reader = h('div', {});
     const reviewCard = collapsible('Reviews', 'what you wrote, episode by episode', reader, { key: 'reviews' });
     const drawReader = () => {
       clear(reader);
       cur.forEach(i => {
         const eps = Object.keys(i.review_episodes).map(Number).sort((x, y) => x - y);
+        if (focusEp?.inst===i.installment && !eps.includes(focusEp.ep)) {
+          eps.push(focusEp.ep); eps.sort((a,b)=>a-b);
+        }
         if (!eps.length && !i.review_general) return;
         reader.append(h('h3', { style: { marginTop: '14px' } }, `${i.installment} — review`));
         if (i.review_general) reader.append(h('div', { class: 'ep-text mb' }, i.review_general));
         eps.forEach(e => reader.append(h('div', { class: 'ep-review' + (focusEp && focusEp.inst === i.installment && focusEp.ep === e ? ' sel' : ''), id: `ep-${i.installment}-${e}` },
           h('div', {}, h('div', { class: 'ep-num' }, 'Ep ' + e), i.scores[e - 1] != null ? scorePill(i.scores[e - 1]) : null,
             i.nine_plus.includes(e) ? h('div', { class: 'small', style: { color: 'var(--warn)' } }, '★ 9+') : null),
-          h('div', { class: 'ep-text' }, i.review_episodes[e]))));
+          h('div', { class: 'ep-text' }, i.review_episodes[e] || 'No review recorded.'))));
       });
       if (!reader.children.length) reader.append(h('div', { class: 'muted' }, 'No per-episode review text stored for this selection.'));
     };
@@ -86,16 +102,17 @@ export async function showView(root, name) {
         h('div', { class: 'overlay-side' }, cur.map((i, k) => h('div', { class: 'overlay-item' },
           h('span', { class: 'dot', style: { background: pal(k) } }),
           h('div', {}, h('b', {}, i.installment), h('div', { class: 'small muted' }, `Avg ${fmt(i.avg)} · Official ${fmt(i.score)}`))))))
-      : episodeView(items, { hideScenes, onPoint: openEpisode });
+      : episodeGraph(active,items,{...opts,onPoint:openEpisode});
     const hideChk = h('input', { type: 'checkbox', checked: hideScenes, onChange: () => { hideScenes = hideChk.checked; draw(); } });
     const overChk = h('input', { type: 'checkbox', checked: useOverlay, disabled: sel !== 'all' || insts.length < 2, onChange: () => { overlayMode = overChk.checked; draw(); } });
     const controls = h('div', { class: 'row between mb', style: { gap: '12px' } },
       h('div', { class: 'row', style: { gap: '16px' } },
         h('label', { class: 'chk small' }, hideChk, 'hide favourite scenes'),
         h('label', { class: 'chk small' + (sel !== 'all' || insts.length < 2 ? ' muted' : '') }, overChk, 'overlay installments')),
-      h('span', { class: 'small muted' }, useOverlay ? 'Episode numbers restart inside each installment. Means and official scores are on the right.' : '✦ = favourite scene (coloured by grade) · ringed = 9+ · band = ±σ · click a point to read that episode'));
-    const epChart = collapsible('Episode scores', useOverlay ? 'installments overlaid' : '✦ = favourite scene · ringed = 9+ · click a point to read that episode',
-      h('div', { class: 'col' }, controls, chartNode, episodeCells(cur)), { key: 'episodes' });
+      h('select',{'aria-label':'Graph for this view',class:'rh-choose',disabled:useOverlay,
+        onChange:e=>{active=e.target.value;draw()}},STYLES.map(st=>h('option',{value:st.id,selected:st.id===active},st.name))));
+    const epChart = collapsible('Episode scores', useOverlay?'Overlaid installments':'',
+      h('div',{class:'col'},controls,chartNode,episodeCells(items,openEpisode)),{key:'episodes'});
     sections.push(epChart);
 
     // ---- stats strip
@@ -111,7 +128,7 @@ export async function showView(root, name) {
 
     // ---- arcs
     const arcRows = cur.flatMap(i => i.arcs.arcs.map(x => ({ ...x, inst: i.installment })));
-    if (arcRows.length || (avg.arcs && avg.arcs.ranking.length)) sections.push(arcsCard(cur, arcRows, avg.arcs || null, insts));
+    if (arcRows.length || (avg.arcs && avg.arcs.ranking.length)) sections.push(arcsCard(cur, arcRows, avg.arcs || null, insts, byArc(openEpisode),active));
 
     // ---- music
     const musicBits = cur.filter(i => i.tracks.length || i.music_raw).map(i => {
@@ -261,42 +278,7 @@ function categoriesCard(a, cats, { sel, insts, all, catOverlays }) {
       h('div', { class: 'grid g2' }, box ?? h('div', { class: 'empty' }, 'Nothing to plot.'), rows)), { key: 'categories' });
 }
 
-/** Episode scores of one installment, split into arc segments (for the arc graph). */
-export function installArcItems(inst) {
-  const arcs = inst.arcs.arcs, total = inst.scores.length;
-  if (!total) return [];
-  const mk = (sc, official, arcAvg) => {
-    const avg = sc.length ? +(sc.reduce((x, y) => x + y, 0) / sc.length).toFixed(2) : (arcAvg ?? null);
-    const deviation = sc.length && avg != null ? +(Math.sqrt(sc.reduce((x, y) => x + (y - avg) ** 2, 0) / sc.length)).toFixed(2) : 0;
-    return { name: '', scores: sc, official, avg, deviation };
-  };
-  if (!arcs.length) return [mk(inst.scores.slice(), inst.score, inst.avg)];
-  const gs = inst.globalStart || 0;
-  let segs = arcs.map(a => {
-    let lo = a.start - 1 - gs, hi = a.end - gs;                        // arc stored as show-global episodes
-    if (lo < 0 || hi > total || hi <= lo) { lo = a.start - 1; hi = a.end; }   // fall back to local episode numbers
-    return (lo >= 0 && hi <= total && hi > lo) ? { a, lo, hi } : null;
-  });
-  if (segs.some(s => !s) || segs.some((s, i) => i && s.lo < segs[i - 1].hi)) {
-    // data does not line up with the installment: split sequentially in proportion to arc lengths
-    const lens = arcs.map(a => Math.max(1, a.end - a.start + 1)), sum = lens.reduce((x, y) => x + y, 0) || 1;
-    let pos = 0;
-    segs = arcs.map((a, i) => {
-      const len = i === arcs.length - 1 ? total - pos : Math.max(0, Math.round(total * lens[i] / sum));
-      const seg = { a, lo: pos, hi: pos + len }; pos += len; return seg;
-    }).filter(s => s.hi > s.lo);
-  } else {
-    // fill any uncovered episodes so the whole season is plotted
-    const sorted = [...segs].sort((x, y) => x.lo - y.lo), full = [];
-    let pos = 0;
-    sorted.forEach(s => { if (s.lo > pos) full.push({ a: null, lo: pos, hi: s.lo }); full.push(s); pos = Math.max(pos, s.hi); });
-    if (pos < total) full.push({ a: null, lo: pos, hi: total });
-    segs = full;
-  }
-  return segs.map(({ a, lo, hi }) => mk(inst.scores.slice(lo, hi), a ? a.rating : null, a ? a.avg : null)).filter(it => it.scores.length);
-}
-
-function arcsCard(cur, arcRows, avgArcs, allInsts) {
+function arcsCard(cur, arcRows, avgArcs, allInsts, data,active) {
   const colorOf = nameColors();
   const rankByName = new Map((avgArcs?.ranking || []).map(r => [r.name, r.rank]));
   const totalArcs = allInsts.reduce((n, i) => n + i.arcs.arcs.length, 0);
@@ -325,19 +307,9 @@ function arcsCard(cur, arcRows, avgArcs, allInsts) {
   const sortSel = h('select', { style: { width: 'auto' }, onChange: () => { arcSort = sortSel.value; drawTable(); } },
     [['official', 'Sort: Official rating ↓'], ['avg', 'Sort: Average episode rating ↓'], ['rank', 'Sort: Arc ranking'], ['season', 'Sort: Season number (earlier first)']].map(([v, l]) => h('option', { value: v }, l)));
 
-  // ---- arc episode graph: each arc is a new visual segment; no arc names on the graph
-  const graphItems = [], seasonStarts = [];
-  let cumEps = 0;
-  cur.forEach((inst, k) => {
-    const its = installArcItems(inst);
-    const startIdx = cumEps;                       // index of this installment's first plotted episode
-    graphItems.push(...its);
-    cumEps += its.reduce((n, it) => n + it.scores.length, 0);
-    if (k > 0) seasonStarts.push({ at: startIdx, name: inst.installment });   // marked at its beginning, through the dot's centre
-  });
-  const graph = graphItems.length
-    ? h('div', { class: 'mt' }, h('h3', {}, 'Episode ratings by arc', h('span', { class: 'small muted', style: { textTransform: 'none', fontWeight: 400, marginLeft: '8px' } }, 'each arc is a new segment · Episode AVG band and Official AVG line as usual' + (cur.length > 1 ? ' · installment starts marked' : ''))),
-      episodeView(graphItems, { continuousX: true, seasonStarts }))
+  const graph = data.items.length
+    ? h('div',{class:'mt'},h('h3',{},'Episode ratings by arc'),
+      episodeGraph(active,data.items,data.opts))
     : null;
 
   const parts = [];

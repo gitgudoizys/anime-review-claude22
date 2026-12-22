@@ -78,7 +78,7 @@ const wrap = (t, n = 70) => (t || '').replace(/\s+/g, ' ').trim().match(new RegE
 export function makeHost(styleDef, items, opts = {}) {
   const compact = !!opts.compact;
   const height = opts.height || (compact ? (styleDef.compactH || 40) : (styleDef.height || 320));
-  const el = h('div', { class: 'epg' + (compact ? ' compact' : ''), style: { position: 'relative', width: '100%', height: height + 'px' } });
+  const el = h('div', { class: 'epg' + (compact ? ' compact' : ''), style: { position: 'relative', width: '100%', height: styleDef.fluid && !compact ? 'auto' : height + 'px' } });
   const P = prep(items, opts);
   if (!P.n) { el.append(h('div', { class: 'epg-empty' }, compact ? '' : 'No episode scores stored for this selection.')); return el; }
   let lastW = -1;
@@ -101,7 +101,7 @@ function makeKit({ el, tip, w, h: H, P, opts, compact, items }) {
   const onPoint = compact ? null : opts.onPoint;
   const K = { el, w, h: H, P, opts, compact, items, onPoint, newHeight: null };
   const css = (n) => cssVar(n);
-  K.c = { text: css('--text'), muted: css('--muted'), faint: css('--faint'), border: css('--border'), bg: css('--bg'), surface: css('--surface'), surface2: css('--surface2'),
+  K.c = { text: css('--text'), muted: css('--muted'), faint: css('--faint'), border: css('--border'), bg: css('--bg'), surface: css('--surface'), surface2: css('--surface2'), surface3: css('--surface3'),
     accent: css('--accent'), accent2: css('--accent2'), good: css('--good'), bad: css('--bad'), warn: css('--warn'), cyan: css('--cyan') };
   K.svg = (hh = H, extra = {}) => S('svg', { viewBox: `0 0 ${w} ${hh}`, width: w, height: hh, role: 'img', style: { display: 'block', overflow: 'visible', maxWidth: '100%' }, ...extra });
   K.title = (p) => `${p.inst.name ? p.inst.name + ' · ' : ''}Episode ${p.ep}`;
@@ -132,7 +132,10 @@ function makeKit({ el, tip, w, h: H, P, opts, compact, items }) {
   };
   K.pointInfo = (p, extra = []) => {
     const lines = [`Score ${p.s}`, ...extra]; if (p.nine) lines.push('★ 9+ episode');
-    if (p.scene) lines.push('✦ favourite scene' + (p.grade ? ` (${p.grade})` : ''));
+    if (p.scene) {
+      const times=p.inst.stamps?.[p.i+1]||[];
+      lines.push(['✦ favourite scene',p.grade,...times].filter(Boolean).join(' · '));
+    }
     return { title: K.title(p), lines, body: wrap(p.review) };
   };
   /** wire a node to one episode point: tooltip + click -> opts.onPoint(installmentIndex, episodeNumber) */
@@ -140,7 +143,7 @@ function makeKit({ el, tip, w, h: H, P, opts, compact, items }) {
     if (compact) return node;
     node.addEventListener('mouseenter', (e) => showInfo(K.pointInfo(p, extra), e));
     node.addEventListener('mousemove', place); node.addEventListener('mouseleave', hide);
-    if (onPoint) { node.style.cursor = 'pointer'; node.addEventListener('click', () => onPoint(p.k, p.ep)); }
+    if (onPoint) { node.style.cursor = 'pointer'; node.addEventListener('click', () => onPoint(p.k, p.i+1)); }
     node.setAttribute('aria-label', `${K.title(p)}: ${p.s}`);
     return node;
   };

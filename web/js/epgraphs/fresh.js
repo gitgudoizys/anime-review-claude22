@@ -30,18 +30,6 @@ export const FRESH = [
       s.slice(3).slice(-3).reverse().forEach((p, i) => block(p, 4 + i, ground + 4, 45 + (2 - i) * 18, '#f87171', ground + 63 + (2 - i) * 18));
       return svg;
     } },
-  { id: 'archetype', group: 'niche', name: 'Show archetype', blurb: 'Reads the three acts and the mood swings, then gives the show a type: Slow Burner, Front-Loaded, Rollercoaster and so on.', height: 290, compact: false,
-    make(K) {
-      const { P } = K, svg = K.svg(), v = P.pts.map(p => p.s), k = Math.max(1, Math.round(P.n / 3));
-      const acts = [v.slice(0, k), v.slice(k, P.n - k), v.slice(-k)].map(a => mean(a.length ? a : v)), [a, b, c] = acts;
-      const [name, why] = P.n < 3 ? ['Too early to call', 'needs 3+ episodes'] : P.sd > 1.5 ? ['Rollercoaster', 'big swings between episodes'] : c - a > 0.7 ? ['Slow Burner', 'the finale act beats the opening'] : a - c > 0.7 ? ['Front-Loaded', 'the opening beats the finale act'] : b < Math.min(a, c) - 0.5 ? ['Mid-Season Sag', 'the middle dips'] : b > Math.max(a, c) + 0.5 ? ['Centrepiece', 'the middle is the high point'] : P.mean >= 8 ? ['Consistent Banger', 'high and steady'] : ['Steady Cruiser', 'even from start to end'];
-      svg.append(T(K.w / 2, 34, name.toUpperCase(), { 'text-anchor': 'middle', 'font-size': 26, 'font-weight': 800, fill: K.c.accent2 }), T(K.w / 2, 54, why, { 'text-anchor': 'middle' }));
-      const w = K.w / 3; ['Opening', 'Middle', 'Finale'].forEach((l, i) => svg.append(S('rect', { x: i * w + 6, y: 70, width: w - 12, height: 80, rx: 10, fill: scoreColor(acts[i], 0.25), stroke: scoreColor(acts[i]) }), T(i * w + w / 2, 112, fmt(acts[i]), { 'text-anchor': 'middle', 'font-size': 26, 'font-weight': 700, fill: K.c.text }), T(i * w + w / 2, 138, l, { 'text-anchor': 'middle' })));
-      svg.append(T(6, 180, `Mood swings (σ ${fmt(P.sd)})`), S('rect', { x: 6, y: 188, width: K.w - 12, height: 10, rx: 5, fill: K.c.surface2 }), S('rect', { x: 6, y: 188, width: (K.w - 12) * clamp(P.sd / 3, 0.02, 1), height: 10, rx: 5, fill: K.c.accent }));
-      const s = [...P.pts].sort((x, y) => y.s - x.s);
-      [['Best', s[0], K.c.good], ['Worst', s[s.length - 1], K.c.bad]].forEach(([l, p, col], i) => svg.append(K.bind(S('g', {}, S('rect', { x: i * K.w / 2 + 6, y: 220, width: K.w / 2 - 12, height: 44, rx: 10, fill: K.c.surface2, stroke: col }), T(i * K.w / 2 + K.w / 4, 247, `${l}: Ep ${p.ep} · ${fmt(p.s, 1)}`, { 'text-anchor': 'middle', fill: K.c.text, 'font-size': 13 })), p)));
-      return svg;
-    } },
   { id: 'balance', group: 'niche', name: 'The scales', blurb: 'Episodes scoring 7+ pile onto one pan, weaker ones onto the other. The beam tips by how far each sits from 7.', height: 340, compact: false,
     make(K) {
       const { P } = K, svg = K.svg(), good = P.pts.filter(p => p.s >= 7), bad = P.pts.filter(p => p.s < 7), wt = (a) => a.reduce((t, p) => t + Math.abs(p.s - 7) + 0.1, 0), G = wt(good), B = wt(bad), tilt = (G - B) / (G + B) * 40, cx = K.w / 2, arm = K.w * 0.27, pw = K.w * 0.4;
