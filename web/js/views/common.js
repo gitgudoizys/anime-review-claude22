@@ -1,4 +1,5 @@
 import { h, scoreColor, scorePill, fmt } from '../ui.js';
+import { getSparkStyle, sparkGraph } from '../epgraphs/index.js';
 import { CATEGORIES } from '../charts.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -147,7 +148,7 @@ export function showCard(s) {
       s.dropped ? h('span', { class: 'pill dropped' }, 'dropped') : null,
       h('span', { class: 'badge' }, `${s.episodes ?? '?'} eps`)),
     h('div', { class: 'ttl' }, s.title),
-    spark(s.installment_scores || (s.spark && s.spark.length ? [s.spark] : [])),
+    (() => { const inst = s.installment_scores || (s.spark && s.spark.length ? [s.spark] : []), st = getSparkStyle(); return st === 'classic' ? spark(inst) : sparkGraph(st, inst); })(),
     h('div', { class: 'row', style: { alignItems: 'center', gap: '10px', flexWrap: 'nowrap' } },
       h('div', { class: 'biasblock' }, h('span', { class: 'small muted' }, 'Bias'), biasEl),
       h('div', { class: 'grow', style: { display: 'flex', justifyContent: 'center' } }, rose(s.categories, s.rating)),

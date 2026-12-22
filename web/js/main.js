@@ -5,7 +5,7 @@ import { dashboard, library } from './views/dashboard.js';
 import { showView } from './views/show.js';
 import { calibrate } from './views/calibrate.js';
 
-const NAV = [['#/', '▦', 'Dashboard'], ['#/library', '☰', 'Library'], ['#/calibrate', '⚖', 'Calibrate'], ['#/new', '✎', 'New review'], ['#/tools', '🛠', 'Tools'], ['#/settings', '⚙', 'Settings']];
+const NAV = [['#/', '▦', 'Dashboard'], ['#/library', '☰', 'Library'], ['#/calibrate', '⚖', 'Calibrate'], ['#/styles', '🎨', 'Graph styles'], ['#/new', '✎', 'New review'], ['#/tools', '🛠', 'Tools'], ['#/settings', '⚙', 'Settings']];
 let views = {};
 async function lazy(name) { return (views[name] ||= await import(`./views/${name}.js`)); }
 
@@ -22,6 +22,7 @@ async function route() {
     else if (path === '#/library') await library(root);
     else if (path.startsWith('#/show/')) await showView(root, decodeURIComponent(path.slice(7)));
     else if (path === '#/calibrate') await calibrate(root, params);
+    else if (path === '#/styles') await (await lazy('styles')).styles(root, params);
     else if (path === '#/new') (await lazy('wizard')).wizard(root);
     else if (path === '#/tools') (await lazy('tools')).tools(root, params);
     else if (path === '#/settings') (await lazy('settings')).settings(root);

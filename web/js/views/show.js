@@ -3,6 +3,7 @@ import { get, post } from '../api.js';
 import { chartBox, episodeChart, overlayEpisodeChart, radarChart, musicChart, destroyCharts, pal, CATEGORIES, mvpPie, nameColors } from '../charts.js';
 import { card, collapsible, bingeMeter, loading } from './common.js';
 import { gradeRank, gradeColor, gradeStyle, tagToInstallment } from '../grades.js';
+import { episodeView } from '../epgraphs/index.js';
 
 export async function showView(root, name) {
   root.append(loading());
@@ -85,7 +86,7 @@ export async function showView(root, name) {
         h('div', { class: 'overlay-side' }, cur.map((i, k) => h('div', { class: 'overlay-item' },
           h('span', { class: 'dot', style: { background: pal(k) } }),
           h('div', {}, h('b', {}, i.installment), h('div', { class: 'small muted' }, `Avg ${fmt(i.avg)} · Official ${fmt(i.score)}`))))))
-      : chartBox(() => episodeChart(items, { hideScenes, onPoint: openEpisode }), 'tall');
+      : episodeView(items, { hideScenes, onPoint: openEpisode });
     const hideChk = h('input', { type: 'checkbox', checked: hideScenes, onChange: () => { hideScenes = hideChk.checked; draw(); } });
     const overChk = h('input', { type: 'checkbox', checked: useOverlay, disabled: sel !== 'all' || insts.length < 2, onChange: () => { overlayMode = overChk.checked; draw(); } });
     const controls = h('div', { class: 'row between mb', style: { gap: '12px' } },
@@ -261,7 +262,7 @@ function categoriesCard(a, cats, { sel, insts, all, catOverlays }) {
 }
 
 /** Episode scores of one installment, split into arc segments (for the arc graph). */
-function installArcItems(inst) {
+export function installArcItems(inst) {
   const arcs = inst.arcs.arcs, total = inst.scores.length;
   if (!total) return [];
   const mk = (sc, official, arcAvg) => {
@@ -336,7 +337,7 @@ function arcsCard(cur, arcRows, avgArcs, allInsts) {
   });
   const graph = graphItems.length
     ? h('div', { class: 'mt' }, h('h3', {}, 'Episode ratings by arc', h('span', { class: 'small muted', style: { textTransform: 'none', fontWeight: 400, marginLeft: '8px' } }, 'each arc is a new segment · Episode AVG band and Official AVG line as usual' + (cur.length > 1 ? ' · installment starts marked' : ''))),
-      chartBox(() => episodeChart(graphItems, { continuousX: true, seasonStarts }), 'tall'))
+      episodeView(graphItems, { continuousX: true, seasonStarts }))
     : null;
 
   const parts = [];

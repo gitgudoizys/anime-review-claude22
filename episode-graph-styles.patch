@@ -1,0 +1,1009 @@
+diff --git a/web/css/app.css b/web/css/app.css
+index 26e3c8d..8efb159 100644
+--- a/web/css/app.css
++++ b/web/css/app.css
+@@ -185,3 +185,25 @@ mark.hl{background:color-mix(in srgb,var(--warn) 45%,transparent);color:inherit;
+ @keyframes dp-twinkle{0%,100%{opacity:.86}50%{opacity:1}}
+ .dp-moon{animation:dp-orbit linear infinite;transform-box:view-box}
+ @keyframes dp-orbit{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
++
++/* ---- episode graph styles (web/js/epgraphs) */
++.epg{position:relative;width:100%}.epg svg{display:block;max-width:100%}
++.epg-tip{position:absolute;z-index:6;pointer-events:none;background:var(--surface3);border:1px solid var(--border);border-radius:10px;padding:8px 11px;box-shadow:var(--shadow);font-size:12.5px;max-width:320px;line-height:1.4}
++.epg-tt{font-weight:700;margin-bottom:2px}.epg-tl{color:var(--text)}.epg-tb{color:var(--muted);font-size:11.5px;line-height:1.35;margin-top:1px}
++.epg-empty{padding:12px 4px;color:var(--muted);font-size:12.5px}
++.sg-top{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-bottom:14px}
++.sg-clicked{border:1px dashed var(--border);border-radius:var(--radius);padding:10px 14px;background:var(--surface2);min-height:58px;font-size:13px}
++.sg-card{display:flex;flex-direction:column;gap:6px}.sg-card.wide{grid-column:1/-1}
++.sg-card .sg-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.sg-card .sg-head b{font-size:15px}
++.sg-tag{font-size:10.5px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;padding:2px 8px;border-radius:999px;border:1px solid var(--border);color:var(--muted)}
++.sg-tag.minimal{color:var(--good)}.sg-tag.stylish{color:var(--accent2)}.sg-tag.niche{color:var(--cyan)}
++.sg-use{margin-left:auto}.sg-use.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
++.sg-blurb{color:var(--muted);font-size:12.8px;margin:0 0 4px}
++.sg-sparkrow{display:grid;grid-template-columns:200px repeat(4,minmax(0,1fr));gap:10px 14px;align-items:center;padding:8px 0;border-top:1px solid var(--border)}
++.sg-sparkrow .nm{display:flex;flex-direction:column;gap:4px;font-weight:600}
++@media (max-width:900px){.sg-sparkrow{grid-template-columns:1fr 1fr}}
++
++@keyframes epg-draw{to{stroke-dashoffset:0}}
++.epg-draw{stroke-dasharray:1;stroke-dashoffset:1;animation:epg-draw 2.8s linear forwards}
++@keyframes epg-fade{from{opacity:0}to{opacity:1}}
++.epg-fadein{opacity:0;animation:epg-fade .5s ease 2.6s forwards}
+diff --git a/web/js/epgraphs/index.js b/web/js/epgraphs/index.js
+new file mode 100644
+index 0000000..7b0a901
+--- /dev/null
++++ b/web/js/epgraphs/index.js
+@@ -0,0 +1,42 @@
++// Episode-graph styles: registry + the two functions the rest of the app calls.
++//   episodeView(items, opts)       -> the big graph on the Show page and in the Arcs card
++//   sparkGraph(styleId, installments) -> the small graph on the Library cards
++// The classic Chart.js graph stays the default, so nothing changes until a style is chosen in "Graph styles".
++import { h } from '../ui.js';
++import { chartBox, episodeChart } from '../charts.js';
++import { makeHost, mean, sdev } from './kit.js';
++import { MINIMAL } from './minimal.js';
++import { STYLISH } from './stylish.js';
++import { NICHE } from './niche.js';
++
++export const GROUPS = [['minimal', 'Minimalistic'], ['stylish', 'Stylish'], ['niche', 'Niche & analytical']];
++const CLASSIC = { id: 'classic', group: 'classic', name: 'Classic (current)', classic: true, compact: true,
++  blurb: 'The Chart.js line you have today: ±σ band, official/average lines, favourite-scene stars, 9+ rings.' };
++export const STYLES = [CLASSIC, ...MINIMAL, ...STYLISH, ...NICHE];
++export const styleById = (id) => STYLES.find(s => s.id === id) || CLASSIC;
++export const SPARK_STYLES = STYLES.filter(s => s.compact);
++
++const KEY = { big: 'rh.epstyle', small: 'rh.sparkstyle' };
++const read = (k) => { try { const v = localStorage.getItem(k); return STYLES.some(s => s.id === v) ? v : 'classic'; } catch (_) { return 'classic'; } };
++const write = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
++export const getEpisodeStyle = () => read(KEY.big);
++export const setEpisodeStyle = (id) => write(KEY.big, id);
++export const getSparkStyle = () => read(KEY.small);
++export const setSparkStyle = (id) => write(KEY.small, id);
++
++/** one episode graph in a given style. items = [{name, scores, official, avg, deviation, scenes, sceneGrades, reviews, nine}]
++ *  opts = {onPoint(installmentIndex, episode), hideScenes, continuousX, seasonStarts, height} – same as the classic chart. */
++export function episodeGraph(styleId, items, opts = {}) {
++  const st = styleById(styleId);
++  if (st.classic) return chartBox(() => episodeChart(items, opts), 'tall');
++  return makeHost(st, items, opts);
++}
++export const episodeView = (items, opts = {}) => episodeGraph(getEpisodeStyle(), items, opts);
++
++/** tiny graph for the Library cards. installments = [[scores of season 1], [scores of season 2], …] */
++export function sparkGraph(styleId, installments, opts = {}) {
++  const st = styleById(styleId);
++  const items = (installments || []).filter(a => a && a.length).map((sc, k) => ({ name: `S${k + 1}`, scores: sc, official: null, avg: mean(sc), deviation: sdev(sc), scenes: [], nine: [] }));
++  if (!items.length) return h('div', { class: 'epg-empty' });
++  return makeHost(st.classic ? SPARK_STYLES.find(s => s.id === 'hairline') : st, items, { compact: true, ...opts });
++}
+diff --git a/web/js/epgraphs/kit.js b/web/js/epgraphs/kit.js
+new file mode 100644
+index 0000000..6c43dd2
+--- /dev/null
++++ b/web/js/epgraphs/kit.js
+@@ -0,0 +1,203 @@
++// Shared toolkit for every episode-graph style: SVG helpers, data prep, scales, tooltip + click wiring.
++// A style is just a function  make(K) -> <svg>  ; K carries everything below, so each style stays short and
++// automatically gets: hover tooltips (score, ★ 9+, ✦ favourite scene, your review text), click-to-open-episode
++// (opts.onPoint(k, ep) – the same callback the classic chart uses), scene stars and 9+ rings.
++import { h, scoreColor, cssVar } from '../ui.js';
++import { gradeColor } from '../grades.js';
++
++const NS = 'http://www.w3.org/2000/svg';
++export const r2 = (n) => +(+n).toFixed(2);
++export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
++export const mean = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
++export const sdev = (a) => { const m = mean(a); return a.length ? Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / a.length) : 0; };
++export const quant = (sorted, q) => { if (!sorted.length) return 0; const p = (sorted.length - 1) * q, b = Math.floor(p), r = p - b; return sorted[b + 1] != null ? sorted[b] + r * (sorted[b + 1] - sorted[b]) : sorted[b]; };
++
++/** createElementNS shorthand: S('rect', {x:1,y:2}, child…) */
++export function S(tag, attrs = {}, ...kids) {
++  const e = document.createElementNS(NS, tag);
++  for (const [k, v] of Object.entries(attrs || {})) {
++    if (v == null || v === false) continue;
++    if (k === 'style' && typeof v === 'object') Object.assign(e.style, v); else e.setAttribute(k, v === true ? '' : v);
++  }
++  for (const kid of kids.flat(Infinity)) { if (kid == null || kid === false) continue; e.append(kid.nodeType ? kid : document.createTextNode(String(kid))); }
++  return e;
++}
++export const T = (x, y, text, attrs = {}) => S('text', { x: r2(x), y: r2(y), 'font-family': cssVar('--sans'), 'font-size': 11, fill: cssVar('--muted'), ...attrs }, text);
++export const starPts = (cx, cy, r) => Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; return `${r2(cx + rr * Math.cos(a))},${r2(cy + rr * Math.sin(a))}`; }).join(' ');
++export const polar = (cx, cy, r, a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
++export const uid = () => 'g' + Math.random().toString(36).slice(2, 8);
++/** annular sector path (angles in radians, clockwise from 3 o'clock) */
++export function sector(cx, cy, r0, r1, a0, a1) {
++  const [x0, y0] = polar(cx, cy, r1, a0), [x1, y1] = polar(cx, cy, r1, a1), [x2, y2] = polar(cx, cy, r0, a1), [x3, y3] = polar(cx, cy, r0, a0), big = a1 - a0 > Math.PI ? 1 : 0;
++  return `M${r2(x0)},${r2(y0)}A${r2(r1)},${r2(r1)} 0 ${big} 1 ${r2(x1)},${r2(y1)}L${r2(x2)},${r2(y2)}` + (r0 > 0.5 ? `A${r2(r0)},${r2(r0)} 0 ${big} 0 ${r2(x3)},${r2(y3)}Z` : 'Z');
++}
++
++/** monotone cubic path through [{x,y}] (no overshoot) – like d3.curveMonotoneX */
++export function monotone(p) {
++  const n = p.length; if (n < 2) return n ? `M${r2(p[0].x)},${r2(p[0].y)}` : '';
++  if (n === 2) return `M${r2(p[0].x)},${r2(p[0].y)}L${r2(p[1].x)},${r2(p[1].y)}`;
++  const dx = [], m = [], t = new Array(n);
++  for (let i = 0; i < n - 1; i++) { dx[i] = p[i + 1].x - p[i].x || 1e-6; m[i] = (p[i + 1].y - p[i].y) / dx[i]; }
++  t[0] = m[0]; t[n - 1] = m[n - 2];
++  for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
++  for (let i = 0; i < n - 1; i++) {
++    if (m[i] === 0) { t[i] = t[i + 1] = 0; continue; }
++    const a = t[i] / m[i], b = t[i + 1] / m[i], s = a * a + b * b;
++    if (s > 9) { const k = 3 / Math.sqrt(s); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; }
++  }
++  let d = `M${r2(p[0].x)},${r2(p[0].y)}`;
++  for (let i = 0; i < n - 1; i++) { const hh = dx[i] / 3; d += `C${r2(p[i].x + hh)},${r2(p[i].y + t[i] * hh)} ${r2(p[i + 1].x - hh)},${r2(p[i + 1].y - t[i + 1] * hh)} ${r2(p[i + 1].x)},${r2(p[i + 1].y)}`; }
++  return d;
++}
++export const polyline = (p) => p.map((q, i) => `${i ? 'L' : 'M'}${r2(q.x)},${r2(q.y)}`).join('');
++
++/** relative colour (Hawkins-style: centred on the show's own mean, ±2.6σ spans the scale): cool = below, warm = above */
++export function diverge(v, m, sd) {
++  const t = clamp((v - m) / ((sd || 1) * 2.6), -1, 1), a = 0.18 + 0.82 * Math.abs(t);
++  return t >= 0 ? `hsl(${Math.round(42 - 24 * t)} 92% ${Math.round(62 - 8 * t)}% / ${a.toFixed(2)})` : `hsl(${Math.round(215 + 20 * -t)} 85% ${Math.round(64 - 10 * -t)}% / ${a.toFixed(2)})`;
++}
++
++// ------------------------------------------------------------------ data
++/** flatten items [{name, scores, official, avg, deviation, scenes, sceneGrades, reviews, nine}] into points + stats */
++export function prep(items, opts = {}) {
++  const pts = [], offsets = [];
++  items.forEach((it, k) => {
++    offsets.push(pts.length);
++    it.scores.forEach((s, i) => pts.push({ s, ep: opts.continuousX ? pts.length + 1 : i + 1, k, i, inst: it, idx: pts.length,
++      scene: !opts.hideScenes && !!it.scenes?.includes(i + 1), grade: it.sceneGrades?.[i + 1] || null,
++      nine: !!it.nine?.includes(i + 1), review: it.reviews?.[i + 1] || '' }));
++  });
++  const vals = pts.map(p => p.s), n = vals.length;
++  const mn = n ? Math.min(...vals) : 0, mx = n ? Math.max(...vals) : 0;
++  const lo = Math.max(0, Math.floor(Math.min(mn, ...items.map(i => i.official ?? 10)) - 1));
++  return { pts, offsets, n, mean: mean(vals), sd: sdev(vals), min: mn, max: mx, lo, hi: 10, items };
++}
++const wrap = (t, n = 70) => (t || '').replace(/\s+/g, ' ').trim().match(new RegExp(`.{1,${n}}(\\s|$)`, 'g'))?.slice(0, 4).map(s => s.trim()) || [];
++
++// ------------------------------------------------------------------ host (responsive, redraws on resize)
++export function makeHost(styleDef, items, opts = {}) {
++  const compact = !!opts.compact;
++  const height = opts.height || (compact ? (styleDef.compactH || 40) : (styleDef.height || 320));
++  const el = h('div', { class: 'epg' + (compact ? ' compact' : ''), style: { position: 'relative', width: '100%', height: height + 'px' } });
++  const P = prep(items, opts);
++  if (!P.n) { el.append(h('div', { class: 'epg-empty' }, compact ? '' : 'No episode scores stored for this selection.')); return el; }
++  let lastW = -1;
++  const run = () => {
++    const w = Math.round(el.clientWidth);
++    if (!w || Math.abs(w - lastW) < 2) return;
++    lastW = w; el.replaceChildren();
++    const tip = compact ? null : h('div', { class: 'epg-tip', style: { display: 'none' } });
++    const K = makeKit({ el, tip, w, h: height, P, opts, compact, items });
++    let svg;
++    try { svg = styleDef.make(K); } catch (e) { console.error('episode style failed:', styleDef.id, e); el.replaceChildren(h('div', { class: 'epg-empty' }, 'This style could not be drawn: ' + e.message)); return; }
++    el.append(svg); if (tip) el.append(tip);
++    if (K.newHeight) el.style.height = K.newHeight + 'px';
++  };
++  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(run).observe(el); else requestAnimationFrame(run);
++  return el;
++}
++
++function makeKit({ el, tip, w, h: H, P, opts, compact, items }) {
++  const onPoint = compact ? null : opts.onPoint;
++  const K = { el, w, h: H, P, opts, compact, items, onPoint, newHeight: null };
++  const css = (n) => cssVar(n);
++  K.c = { text: css('--text'), muted: css('--muted'), faint: css('--faint'), border: css('--border'), bg: css('--bg'), surface: css('--surface'), surface2: css('--surface2'),
++    accent: css('--accent'), accent2: css('--accent2'), good: css('--good'), bad: css('--bad'), warn: css('--warn'), cyan: css('--cyan') };
++  K.svg = (hh = H, extra = {}) => S('svg', { viewBox: `0 0 ${w} ${hh}`, width: w, height: hh, role: 'img', style: { display: 'block', overflow: 'visible', maxWidth: '100%' }, ...extra });
++  K.title = (p) => `${p.inst.name ? p.inst.name + ' · ' : ''}Episode ${p.ep}`;
++  K.itemName = (k) => items[k]?.name || '';
++
++  // ---- tooltip + click
++  const hide = () => { if (tip) tip.style.display = 'none'; };
++  const place = (e) => {
++    if (!tip) return; const r = el.getBoundingClientRect();
++    let x = e.clientX - r.left + 14, y = e.clientY - r.top - tip.offsetHeight - 12;
++    if (x + tip.offsetWidth > r.width - 4) x = e.clientX - r.left - tip.offsetWidth - 14;
++    if (y < 2) y = e.clientY - r.top + 18;
++    tip.style.left = Math.max(2, x) + 'px'; tip.style.top = Math.max(2, y) + 'px';
++  };
++  const showInfo = (info, e) => {
++    if (!tip) return;
++    tip.replaceChildren(h('div', { class: 'epg-tt' }, info.title), ...(info.lines || []).map(l => h('div', { class: 'epg-tl' }, l)),
++      ...(info.body || []).map(l => h('div', { class: 'epg-tb' }, l)));
++    tip.style.display = 'block'; place(e);
++  };
++  /** generic hover/click: info = {title, lines[], body[]} (or a function returning it) */
++  K.hover = (node, info, click) => {
++    if (compact) return node;
++    node.addEventListener('mouseenter', (e) => showInfo(typeof info === 'function' ? info() : info, e));
++    node.addEventListener('mousemove', place); node.addEventListener('mouseleave', hide);
++    if (click) { node.style.cursor = 'pointer'; node.addEventListener('click', click); }
++    return node;
++  };
++  K.pointInfo = (p, extra = []) => {
++    const lines = [`Score ${p.s}`, ...extra]; if (p.nine) lines.push('★ 9+ episode');
++    if (p.scene) lines.push('✦ favourite scene' + (p.grade ? ` (${p.grade})` : ''));
++    return { title: K.title(p), lines, body: wrap(p.review) };
++  };
++  /** wire a node to one episode point: tooltip + click -> opts.onPoint(installmentIndex, episodeNumber) */
++  K.bind = (node, p, extra = []) => {
++    if (compact) return node;
++    node.addEventListener('mouseenter', (e) => showInfo(K.pointInfo(p, extra), e));
++    node.addEventListener('mousemove', place); node.addEventListener('mouseleave', hide);
++    if (onPoint) { node.style.cursor = 'pointer'; node.addEventListener('click', () => onPoint(p.k, p.ep)); }
++    node.setAttribute('aria-label', `${K.title(p)}: ${p.s}`);
++    return node;
++  };
++
++  /** invisible full-height column per episode: hover/click anywhere in the column */
++  K.hits = (pl, extra) => { const g = S('g', {}); if (compact) return g; P.pts.forEach((p, i) => g.append(K.bind(S('rect', { x: r2(pl.l + i * pl.step), y: pl.t, width: r2(pl.step), height: pl.ph, fill: 'transparent' }), p, extra ? extra(p, i) : []))); return g; };
++
++  // ---- markers
++  K.col = (s) => scoreColor(s);
++  /** a clickable dot (becomes a ✦ star for favourite scenes, gets a golden ring for 9+ episodes) */
++  K.dot = (x, y, p, r = 4.5, o = {}) => {
++    const g = S('g', {});
++    const fill = o.fill || scoreColor(p.s);
++    if (p.scene && !compact) g.append(S('polygon', { points: starPts(x, y, Math.min(r * 2.1, 11)), fill: gradeColor(p.grade) || K.c.text, stroke: K.c.bg, 'stroke-width': 1 }));
++    else g.append(S('circle', { cx: r2(x), cy: r2(y), r, fill, stroke: p.nine && !compact ? K.c.warn : (o.stroke || K.c.surface), 'stroke-width': p.nine && !compact ? 2.4 : (o.sw ?? 1.2) }));
++    if (!compact) { const hit = S('circle', { cx: r2(x), cy: r2(y), r: Math.max(r + 5, 9), fill: 'transparent' }); g.append(hit); K.bind(hit, p, o.extra); }
++    return g;
++  };
++  /** decorations for bar-like marks: a star floating above, a ring around */
++  K.flag = (x, y, p, r = 6) => (compact ? null : p.scene ? S('polygon', { points: starPts(x, y, r), fill: gradeColor(p.grade) || K.c.text, stroke: K.c.bg, 'stroke-width': 0.8, 'pointer-events': 'none' }) : null);
++  K.nineStroke = (p) => (p.nine && !compact ? { stroke: K.c.warn, 'stroke-width': 2 } : {});
++
++  // ---- cartesian plot area
++  K.plot = (m = {}) => {
++    const l = m.l ?? (compact ? 2 : 38), r = m.r ?? (compact ? 2 : 14), t = m.t ?? (compact ? 3 : 14), b = m.b ?? (compact ? 3 : 28), lo = m.lo ?? P.lo, hi = m.hi ?? 10.4;
++    const pw = w - l - r, ph = (m.h ?? H) - t - b, n = P.n;
++    return { l, r, t, b, lo, hi, pw, ph, n, step: pw / n, x: (i) => l + (i + 0.5) * pw / n, y: (s) => t + ph * (1 - (s - lo) / (hi - lo)), bottom: t + ph, right: l + pw };
++  };
++  K.axes = (pl, o = {}) => {
++    const g = S('g', {}); if (compact) return g;
++    const ticks = o.ticks || Array.from({ length: Math.floor(10 - pl.lo) + 1 }, (_, i) => pl.lo + i).filter(v => v <= 10);
++    const every = o.every || Math.max(1, Math.ceil(P.n / Math.floor(pl.pw / 26)));
++    ticks.forEach(v => { if (o.grid !== false) g.append(S('line', { x1: pl.l, x2: pl.right, y1: r2(pl.y(v)), y2: r2(pl.y(v)), stroke: K.c.border, 'stroke-opacity': o.gridOp ?? 0.7, 'stroke-dasharray': o.dash })); g.append(T(pl.l - 8, pl.y(v) + 4, v, { 'text-anchor': 'end' })); });
++    if (o.x !== false) P.pts.forEach((p, i) => { if (i % every === 0 || i === P.n - 1 && every < 3) g.append(T(pl.x(i), pl.bottom + 17, o.continuous ? p.idx + 1 : p.ep, { 'text-anchor': 'middle', 'font-size': 10.5 })); });
++    return g;
++  };
++  /** dashed separators between installments / arcs (+ names) and installment starts from opts.seasonStarts */
++  K.dividers = (pl, o = {}) => {
++    const g = S('g', {}); if (compact) return g;
++    P.offsets.forEach((off, k) => {
++      const x = pl.l + off * pl.step;
++      if (k > 0) g.append(S('line', { x1: r2(x), x2: r2(x), y1: pl.t, y2: pl.bottom, stroke: K.c.border, 'stroke-dasharray': '4 4' }));
++      const nm = items[k].name; if (nm && items.length > 1) g.append(T(x + 6, o.labelY ?? pl.bottom - 6, nm, { 'font-weight': 600, 'font-size': 10.5 }));
++    });
++    (opts.seasonStarts || []).forEach(s => { const x = pl.l + s.at * pl.step + pl.step / 2; g.append(S('line', { x1: r2(x), x2: r2(x), y1: pl.t, y2: pl.bottom, stroke: K.c.accent2, 'stroke-width': 1.6, 'stroke-dasharray': '3 3' }), T(x + 5, pl.t + 12, s.name, { fill: K.c.accent2, 'font-weight': 600, 'font-size': 10.5 })); });
++    return g;
++  };
++  K.hline = (pl, v, o = {}) => {
++    const g = S('g', {}); const y = r2(pl.y(v));
++    g.append(S('line', { x1: pl.l, x2: pl.right, y1: y, y2: y, stroke: o.color || K.c.warn, 'stroke-dasharray': o.dash ?? '5 4', 'stroke-width': o.w || 1.2, 'stroke-opacity': o.op ?? 1 }));
++    if (o.label && !compact) g.append(T(o.left ? pl.l + 4 : pl.right - 4, y - 4, o.label, { 'text-anchor': o.left ? 'start' : 'end', fill: o.color || K.c.warn, 'font-size': 10.5 }));
++    return g;
++  };
++  /** per-item mean as little plateaus (official / average) when an item has them */
++  K.itemLines = (pl) => { const g = S('g', {}); if (compact) return g; items.forEach((it, k) => { const a = P.offsets[k], b = a + it.scores.length;
++    if (it.official != null) g.append(S('line', { x1: pl.l + a * pl.step, x2: pl.l + b * pl.step, y1: r2(pl.y(it.official)), y2: r2(pl.y(it.official)), stroke: K.c.accent2, 'stroke-dasharray': '6 5', 'stroke-width': 1.4, 'stroke-opacity': 0.9 }));
++    if (it.avg != null) g.append(S('line', { x1: pl.l + a * pl.step, x2: pl.l + b * pl.step, y1: r2(pl.y(it.avg)), y2: r2(pl.y(it.avg)), stroke: K.c.faint, 'stroke-dasharray': '2 4', 'stroke-width': 1.4 })); }); return g; };
++  K.legend = (parts, x, y) => { const g = S('g', {}); if (compact) return g; let cx = x; parts.forEach(([col, label, shape]) => { g.append(shape === 'line' ? S('line', { x1: cx, x2: cx + 14, y1: y - 4, y2: y - 4, stroke: col, 'stroke-width': 2, 'stroke-dasharray': '4 3' }) : S('circle', { cx: cx + 5, cy: y - 4, r: 4.5, fill: col }), T(cx + 18, y, label, { 'font-size': 10.5 })); cx += 24 + label.length * 5.6; }); return g; };
++  return K;
++}
+diff --git a/web/js/epgraphs/minimal.js b/web/js/epgraphs/minimal.js
+new file mode 100644
+index 0000000..63f30a3
+--- /dev/null
++++ b/web/js/epgraphs/minimal.js
+@@ -0,0 +1,132 @@
++import { S, T, r2, clamp, mean, polyline, monotone, starPts } from './kit.js';
++import { fmt, scoreColor } from '../ui.js';
++
++const sweep = (K, svg, pl) => { svg.append(K.axes(pl, { grid: false, ticks: [Math.ceil(K.P.min), 10].filter((v, i, a) => a.indexOf(v) === i) })); };
++
++export const MINIMAL = [
++  { id: 'hairline', group: 'minimal', name: 'Hairline', blurb: 'One thin line, small dots, a dotted mean. Nothing else – the quietest way to read a season.', height: 280, compact: true,
++    make(K) {
++      const { P } = K, svg = K.svg(), pl = K.plot({ l: K.compact ? 2 : 30 });
++      sweep(K, svg, pl); if (!K.compact) svg.append(K.dividers(pl));
++      svg.append(K.hline(pl, P.mean, { color: K.c.faint, dash: '2 4', label: `mean ${fmt(P.mean)}`, op: 0.9 }));
++      const pts = P.pts.map((p, i) => ({ x: pl.x(i), y: pl.y(p.s) }));
++      svg.append(S('path', { d: polyline(pts), fill: 'none', stroke: K.c.text, 'stroke-width': K.compact ? 1.5 : 1.3, 'stroke-linejoin': 'round', 'stroke-opacity': 0.85 }));
++      if (!K.compact) { svg.append(K.hits(pl)); P.pts.forEach((p, i) => { svg.append(K.dot(pl.x(i), pl.y(p.s), p, p.scene || p.nine ? 3.4 : 2.6, { fill: K.c.text, stroke: K.c.bg, sw: 1 })); }); }
++      return svg;
++    } },
++
++  { id: 'lollipop', group: 'minimal', name: 'Lollipop', blurb: 'Thin stems with a dot on top. Half the ink of a bar chart, which helps when a show has 50+ episodes.', height: 290, compact: true,
++    make(K) {
++      const { P } = K, svg = K.svg(), pl = K.plot({ lo: K.compact ? 0 : P.lo });
++      svg.append(K.axes(pl, { gridOp: 0.35, dash: '2 4' })); svg.append(K.dividers(pl));
++      svg.append(K.hline(pl, P.mean, { color: K.c.faint, dash: '2 4', label: `mean ${fmt(P.mean)}`, op: 0.8 }));
++      P.pts.forEach((p, i) => {
++        const x = pl.x(i), y = pl.y(p.s);
++        svg.append(S('line', { x1: r2(x), x2: r2(x), y1: r2(pl.bottom), y2: r2(y), stroke: scoreColor(p.s), 'stroke-width': K.compact ? Math.max(1, Math.min(2, pl.step * 0.5)) : 1.8, 'stroke-linecap': 'round', 'stroke-opacity': 0.85 }));
++        svg.append(K.dot(x, y, p, K.compact ? Math.max(1.4, Math.min(3, pl.step * 0.5)) : Math.min(6, Math.max(3, pl.step * 0.28))));
++      });
++      return svg;
++    } },
++
++  { id: 'columns', group: 'minimal', name: 'Columns', blurb: 'Plain coloured columns with the score printed on top. The most literal version, and the easiest to read exactly.', height: 290, compact: true,
++    make(K) {
++      const { P } = K, svg = K.svg(), pl = K.plot({ lo: 0 });
++      svg.append(K.axes(pl, { ticks: [0, 2, 4, 6, 8, 10], gridOp: 0.4 })); svg.append(K.dividers(pl, { labelY: pl.t + 10 }));
++      const bw = Math.max(1.5, pl.step * (K.compact ? 0.8 : 0.7));
++      P.pts.forEach((p, i) => {
++        const x = pl.x(i), y = pl.y(p.s);
++        const bar = S('rect', { x: r2(x - bw / 2), y: r2(y), width: r2(bw), height: r2(Math.max(1, pl.bottom - y)), rx: Math.min(3, bw / 3), fill: scoreColor(p.s), ...K.nineStroke(p) });
++        svg.append(K.bind(bar, p));
++        if (!K.compact && pl.step >= 27) svg.append(T(x, y - (p.scene ? 15 : 5), fmt(p.s, 1), { 'text-anchor': 'middle', 'font-size': 10, 'pointer-events': 'none' }));
++        const f = K.flag(x, y - 8, p, 6.5); if (f) svg.append(f);
++      });
++      return svg;
++    } },
++
++  { id: 'sparkline', group: 'minimal', name: 'Tufte sparkline', blurb: 'Edward Tufte\'s word-sized graphic: one line, blue = lowest/highest episode, red = the last one. Numbers instead of axes.', height: 200, compact: true,
++    make(K) {
++      const { P } = K, svg = K.svg(), pl = K.plot({ l: K.compact ? 2 : 40, r: K.compact ? 4 : 46, b: K.compact ? 3 : 38, t: K.compact ? 5 : 20, lo: P.min - 0.4, hi: P.max + 0.4 });
++      const pts = P.pts.map((p, i) => ({ x: pl.x(i), y: pl.y(p.s) }));
++      if (!K.compact) { svg.append(K.dividers(pl, { labelY: pl.bottom + 14 })); svg.append(K.hits(pl)); }
++      svg.append(S('path', { d: polyline(pts), fill: 'none', stroke: K.c.muted, 'stroke-width': K.compact ? 1.4 : 1.2, 'stroke-linejoin': 'round' }));
++      const iMin = P.pts.findIndex(p => p.s === P.min), iMax = P.pts.findIndex(p => p.s === P.max), last = P.n - 1, blue = K.c.accent, red = '#ef4444';
++      const mark = (i, col, text, dy, anchor = 'middle') => { svg.append(S('circle', { cx: r2(pts[i].x), cy: r2(pts[i].y), r: K.compact ? 2.2 : 3.4, fill: col, 'pointer-events': 'none' })); if (!K.compact) svg.append(T(pts[i].x + (anchor === 'start' ? 8 : 0), pts[i].y + dy, text, { 'text-anchor': anchor, fill: col, 'font-weight': 700, 'font-size': 11.5, 'pointer-events': 'none' })); };
++      mark(iMin, blue, fmt(P.min, 2), 15); mark(iMax, blue, fmt(P.max, 2), -9); mark(last, red, fmt(P.pts[last].s, 2), 4, 'start');
++      if (!K.compact) P.pts.forEach((p, i) => { if (p.scene || p.nine) svg.append(K.dot(pts[i].x, pts[i].y, p, 3.2, { fill: K.c.text })); });
++      if (!K.compact) { svg.append(T(pl.l, pl.bottom + 32, `${P.n} episodes · mean ${fmt(P.mean)} · low ${fmt(P.min)} · high ${fmt(P.max)}`, { 'font-size': 11 })); }
++      return svg;
++    } },
++
++  { id: 'step', group: 'minimal', name: 'Step line', blurb: 'Each episode holds a flat level until the next one – shows "plateaus" of quality better than a sloped line.', height: 280, compact: true,
++    make(K) {
++      const { P } = K, svg = K.svg(), pl = K.plot();
++      svg.append(K.axes(pl, { gridOp: 0.4, dash: '2 4' })); svg.append(K.dividers(pl)); svg.append(K.itemLines(pl));
++      let d = ''; P.pts.forEach((p, i) => { const y = r2(pl.y(p.s)), x0 = r2(pl.l + i * pl.step), x1 = r2(pl.l + (i + 1) * pl.step); d += (i ? `L${x0},${y}` : `M${x0},${y}`) + `L${x1},${y}`; });
++      svg.append(S('path', { d, fill: 'none', stroke: K.c.accent, 'stroke-width': K.compact ? 1.6 : 2, 'stroke-linejoin': 'round' }));
++      if (!K.compact) { svg.append(K.hits(pl)); P.pts.forEach((p, i) => { if (p.scene || p.nine) svg.append(K.dot(pl.x(i), pl.y(p.s), p, 3.6, { fill: K.c.accent })); }); }
++      return svg;
++    } },
++
++  { id: 'momentum', group: 'minimal', name: 'Momentum (win/loss)', blurb: 'Not the score – the CHANGE from the previous episode. Up = it improved, down = it dropped (Tufte\'s win/loss sparkline, with height).', height: 260, compact: true,
++    make(K) {
++      const { P } = K, svg = K.svg(), pl = K.plot({ b: K.compact ? 3 : 40 }), mid = pl.t + pl.ph / 2;
++      const d = P.pts.map((p, i) => i && p.k === P.pts[i - 1].k ? p.s - P.pts[i - 1].s : null);
++      const mx = Math.max(0.5, ...d.filter(v => v != null).map(Math.abs)), half = pl.ph / 2 - (K.compact ? 1 : 8);
++      svg.append(S('line', { x1: pl.l, x2: pl.right, y1: r2(mid), y2: r2(mid), stroke: K.c.faint, 'stroke-width': 1 }));
++      if (!K.compact) { svg.append(K.dividers(pl, { labelY: pl.bottom + 30 }));
++        svg.append(T(pl.l - 6, mid + 4, '0', { 'text-anchor': 'end' }), T(pl.l - 6, pl.t + 8, '+' + fmt(mx, 1), { 'text-anchor': 'end', fill: K.c.good }), T(pl.l - 6, pl.bottom - 2, '−' + fmt(mx, 1), { 'text-anchor': 'end', fill: K.c.bad }));
++        P.pts.forEach((p, i) => { if (i % Math.max(1, Math.ceil(P.n / Math.floor(pl.pw / 26))) === 0) svg.append(T(pl.x(i), pl.bottom + 12, p.ep, { 'text-anchor': 'middle', 'font-size': 10.5 })); }); }
++      const bw = Math.max(1.5, pl.step * 0.66);
++      P.pts.forEach((p, i) => {
++        const x = pl.x(i), v = d[i];
++        if (v == null) { svg.append(K.bind(S('circle', { cx: r2(x), cy: r2(mid), r: K.compact ? 1.2 : 3, fill: K.c.faint }), p, ['first episode – nothing to compare']));
++          if (!K.compact) svg.append(S('rect', { x: r2(x - pl.step / 2), y: pl.t, width: r2(pl.step), height: pl.ph, fill: 'transparent' })); return; }
++        const hgt = Math.max(1.5, Math.abs(v) / mx * half), up = v >= 0;
++        const bar = S('rect', { x: r2(x - bw / 2), y: r2(up ? mid - hgt : mid), width: r2(bw), height: r2(hgt), rx: Math.min(2.5, bw / 3), fill: up ? K.c.good : K.c.bad, 'fill-opacity': 0.55 + 0.45 * Math.min(1, Math.abs(v) / mx), ...K.nineStroke(p) });
++        svg.append(K.bind(bar, p, [`${v >= 0 ? '▲ +' : '▼ '}${fmt(v, 2)} vs the previous episode`]));
++        const f = K.flag(x, up ? mid - hgt - 8 : mid + hgt + 8, p, 6); if (f) svg.append(f);
++      });
++      if (!K.compact) { const up = d.filter(v => v != null && v > 0).length, dn = d.filter(v => v != null && v < 0).length, same = d.filter(v => v === 0).length;
++        svg.append(T(pl.l + 4, pl.t + 4, `▲ ${up} better · ▼ ${dn} worse · = ${same} equal  (vs the episode before)`, { 'font-size': 11.5, fill: K.c.text, 'font-weight': 600 })); }
++      return svg;
++    } },
++
++  { id: 'stripes', group: 'minimal', wide: true, name: 'Warming stripes', blurb: 'Ed Hawkins\' climate stripes: no axes, no numbers – one coloured stripe per episode. Pure rhythm of good and bad.', height: 150, compact: true,
++    make(K) {
++      const { P } = K, svg = K.svg(), top = K.compact ? 0 : 18, hh = K.h - top - (K.compact ? 0 : 6), sw = K.w / P.n;
++      P.pts.forEach((p, i) => {
++        const r = S('rect', { x: r2(i * sw), y: top, width: r2(sw + 0.6), height: hh, fill: scoreColor(p.s) });
++        svg.append(K.bind(r, p));
++        if (p.nine && !K.compact) svg.append(S('rect', { x: r2(i * sw), y: top + hh - 4, width: r2(sw), height: 4, fill: K.c.warn, 'pointer-events': 'none' }));
++        const f = K.flag(i * sw + sw / 2, top - 8, p, 6); if (f) svg.append(f);
++      });
++      if (!K.compact) P.offsets.forEach((off, k) => { if (k > 0) svg.append(S('line', { x1: r2(off * sw), x2: r2(off * sw), y1: top, y2: top + hh, stroke: K.c.bg, 'stroke-width': 3, 'pointer-events': 'none' })); });
++      return svg;
++    } },
++
++  { id: 'tiles', group: 'minimal', wide: true, name: 'Score tiles (heatmap grid)', blurb: 'The IMDb "heatmap grid" look (seasons as rows, episodes as tiles) with the score printed in each tile.', height: 200, compact: true,
++    make(K) {
++      const { P } = K;
++      if (K.compact) { const g = P.n * 3 > K.w ? 0 : 1, svg = K.svg(), sw = Math.max(0.5, (K.w - g * (P.n - 1)) / P.n);
++        P.pts.forEach((p, i) => svg.append(S('rect', { x: r2(i * (sw + g)), y: 6, width: r2(sw + (g ? 0 : 0.5)), height: K.h - 12, rx: Math.max(0, Math.min(2, sw / 3)), fill: scoreColor(p.s) }))); return svg; }
++      const lw = K.items.length > 1 ? 86 : 0, gap = 4, avail = K.w - lw - 6;
++      const size = clamp(Math.floor((avail + gap) / Math.min(Math.max(...K.items.map(i => i.scores.length)), 26)) - gap, 30, 54);
++      const cols = Math.max(1, Math.floor((avail + gap) / (size + gap)));
++      let y = 4; const parts = [];
++      K.items.forEach((it, k) => { const n = it.scores.length, rows = Math.ceil(n / cols); parts.push({ k, y, rows }); y += rows * (size + gap) + (K.items.length > 1 ? 8 : 0); });
++      const legendY = y + 14, total = legendY + 14; K.newHeight = total;
++      const svg = K.svg(total);
++      parts.forEach(({ k, y: y0 }) => {
++        if (lw) svg.append(T(0, y0 + size / 2 + 4, K.items[k].name || `#${k + 1}`, { 'font-weight': 600, fill: K.c.text }));
++        K.P.pts.filter(p => p.k === k).forEach(p => {
++          const c = p.i % cols, r = Math.floor(p.i / cols), x = lw + c * (size + gap), yy = y0 + r * (size + gap);
++          const g = S('g', {}); const rect = S('rect', { x, y: yy, width: size, height: size, rx: 6, fill: scoreColor(p.s), ...K.nineStroke(p) });
++          g.append(rect, T(x + size / 2, yy + size / 2 + 4, fmt(p.s, 1), { 'text-anchor': 'middle', fill: '#10131a', 'font-weight': 700, 'font-size': 12, 'pointer-events': 'none' }), T(x + 4, yy + 11, p.ep, { fill: '#10131a', 'fill-opacity': 0.55, 'font-size': 8.5, 'pointer-events': 'none' }));
++          if (p.scene) g.append(S('polygon', { points: starPts(x + size - 9, yy + 10, 6), fill: '#10131a', 'pointer-events': 'none' }));
++          K.bind(rect, p); svg.append(g);
++        });
++      });
++      [['≥ 9', 9.5], ['8–9', 8.5], ['7–8', 7.5], ['6–7', 6.5], ['4–6', 5], ['< 4', 3]].forEach(([l, v], i) => { const x = lw + i * 74; svg.append(S('rect', { x, y: legendY - 10, width: 12, height: 12, rx: 3, fill: scoreColor(v) }), T(x + 17, legendY, l, { 'font-size': 11 })); });
++      return svg;
++    } },
++];
+diff --git a/web/js/epgraphs/niche.js b/web/js/epgraphs/niche.js
+new file mode 100644
+index 0000000..e9e5865
+--- /dev/null
++++ b/web/js/epgraphs/niche.js
+@@ -0,0 +1,229 @@
++import { S, T, r2, clamp, mean, sdev, quant, monotone, polyline, starPts, polar, uid } from './kit.js';
++import { fmt, scoreColor } from '../ui.js';
++
++const hue = (k, a = 1) => `hsl(${(k * 67 + 190) % 360} 80% 62% / ${a})`;
++const hash = (i) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
++const ols = (xs, ys) => { const n = xs.length, mx = mean(xs), my = mean(ys); let sxy = 0, sxx = 0; xs.forEach((x, i) => { sxy += (x - mx) * (ys[i] - my); sxx += (x - mx) ** 2; }); const b = sxx ? sxy / sxx : 0; return { b, a: my - b * mx, n }; };
++const pearson = (x, y) => { const mx = mean(x), my = mean(y); let sxy = 0, sxx = 0, syy = 0; x.forEach((v, i) => { sxy += (v - mx) * (y[i] - my); sxx += (v - mx) ** 2; syy += (y[i] - my) ** 2; }); return sxx && syy ? sxy / Math.sqrt(sxx * syy) : 0; };
++const kde = (vals, grid, bw) => grid.map(g => vals.reduce((a, v) => a + Math.exp(-0.5 * ((g - v) / bw) ** 2), 0) / (vals.length * bw * Math.sqrt(2 * Math.PI)));
++const rowsHeight = (K, rows, rowH, top = 20, bottom = 34) => { const total = top + rows * rowH + bottom; K.newHeight = total; return total; };
++
++// ---- Western Electric zone rules on the whole series
++function wecoFlags(vals) {
++  const m = mean(vals), sd = sdev(vals) || 1, z = vals.map(v => (v - m) / sd), notes = vals.map(() => []), tag = (i, t) => { if (!notes[i].includes(t)) notes[i].push(t); };
++  z.forEach((v, i) => { if (Math.abs(v) > 3) tag(i, 'Rule 1: beyond 3σ'); });
++  for (let i = 2; i < z.length; i++) for (const sg of [1, -1]) { const w = z.slice(i - 2, i + 1); if (w.filter(v => v * sg > 2).length >= 2) w.forEach((v, j) => { if (v * sg > 2) tag(i - 2 + j, 'Rule 2: 2 of 3 beyond 2σ'); }); }
++  for (let i = 4; i < z.length; i++) for (const sg of [1, -1]) { const w = z.slice(i - 4, i + 1); if (w.filter(v => v * sg > 1).length >= 4) w.forEach((v, j) => { if (v * sg > 1) tag(i - 4 + j, 'Rule 3: 4 of 5 beyond 1σ'); }); }
++  for (let i = 7; i < z.length; i++) for (const sg of [1, -1]) { const w = z.slice(i - 7, i + 1); if (w.every(v => v * sg > 0)) w.forEach((_, j) => tag(i - 7 + j, 'Rule 4: 8 in a row on one side of the mean')); }
++  return { m, sd, notes };
++}
++
++// ---- Reagan et al. 2016 – six core emotional-arc shapes, as templates over t in [0,1]
++const lerpPts = (pts) => (t) => { const x = t * (pts.length - 1), i = Math.min(pts.length - 2, Math.floor(x)); return pts[i] + (pts[i + 1] - pts[i]) * (x - i); };
++const SHAPES = [
++  ['Rags to riches', 'steady rise', (t) => t], ['Tragedy', 'steady fall', (t) => 1 - t],
++  ['Man in a hole', 'fall, then rise', (t) => (2 * t - 1) ** 2], ['Icarus', 'rise, then fall', (t) => 1 - (2 * t - 1) ** 2],
++  ['Cinderella', 'rise, fall, rise', lerpPts([0.2, 0.62, 0.28, 1])], ['Oedipus', 'fall, rise, fall', lerpPts([0.85, 0.3, 0.65, 0])],
++];
++function smoothCurve(vals, sigma) { return vals.map((_, i) => { let a = 0, w = 0; vals.forEach((v, j) => { const k = Math.exp(-0.5 * ((i - j) / sigma) ** 2); a += v * k; w += k; }); return a / w; }); }
++
++const PENTA = [0, 2, 4, 7, 9], NOTE_NAMES = ['C', 'D', 'E', 'G', 'A'];
++const noteIdx = (s) => clamp(Math.round(s / 10 * 14), 0, 14), noteFreq = (idx) => 440 * 2 ** ((60 + 12 * Math.floor(idx / 5) + PENTA[idx % 5] - 69) / 12);
++
++export const NICHE = [
++  { id: 'horizon', group: 'niche', wide: true, name: 'Horizon chart', blurb: 'Bands are folded onto one strip: blue = above the show\'s own mean, red = below, each darker layer is another 0.9σ. Built for tiny sizes (Heer et al. found it beats a line chart under ~24 px).', height: 150, compact: true,
++    make(K) {
++      const { P } = K, svg = K.svg(), pl = K.plot({ t: K.compact ? 2 : 28, b: K.compact ? 2 : 24, l: K.compact ? 0 : 10, r: K.compact ? 0 : 10, lo: 0, hi: 1 }), bs = Math.max(0.3, P.sd * 0.9);
++      P.pts.forEach((p, i) => { const dv = (p.s - P.mean) / bs, sgn = dv >= 0 ? 1 : -1, col = sgn > 0 ? 'hsl(205 90% 56%)' : 'hsl(6 86% 58%)';
++        for (let b = 0; b < 3; b++) { const v = clamp(Math.abs(dv) - b, 0, 1); if (v > 0) svg.append(S('rect', { x: r2(pl.l + i * pl.step), y: r2(pl.bottom - v * pl.ph), width: r2(pl.step + 0.5), height: r2(v * pl.ph), fill: col, 'fill-opacity': 0.36, 'pointer-events': 'none' })); } });
++      if (!K.compact) { svg.append(K.hits(pl, (p) => [`${p.s >= P.mean ? '+' : ''}${fmt(p.s - P.mean, 2)} vs the mean of ${fmt(P.mean)}`]), K.dividers(pl, { labelY: pl.t - 8 }));
++        P.pts.forEach((p, i) => { if (p.scene || p.nine) svg.append(S('polygon', { points: starPts(pl.x(i), pl.t + 6, 5.5), fill: p.scene ? K.c.text : K.c.warn, 'pointer-events': 'none' })); });
++        svg.append(T(pl.l, K.h - 6, `baseline = mean ${fmt(P.mean)} · each band = ${fmt(bs, 2)} points · blue = above, red = below`, { 'font-size': 10.5 })); }
++      return svg;
++    } },
++
++  { id: 'control', group: 'niche', name: 'Control chart (SPC)', blurb: 'Factory-floor Shewhart chart: mean, ±1/2/3σ zones, and Western Electric rules flag episodes that are statistically odd (best with ~20–30 points).', height: 380, compact: false,
++    make(K) {
++      const { P } = K, svg = K.svg(), pl = K.plot({ r: 48 }), { m, sd, notes } = wecoFlags(P.pts.map(p => p.s)), yc = (v) => clamp(pl.y(v), pl.t, pl.bottom);
++      [[2, 3, 0.1], [1, 2, 0.06], [0, 1, 0.03]].forEach(([a, b, o]) => [1, -1].forEach(sg => { const y0 = yc(m + sg * a * sd), y1 = yc(m + sg * b * sd); svg.append(S('rect', { x: pl.l, width: pl.pw, y: r2(Math.min(y0, y1)), height: r2(Math.abs(y1 - y0)), fill: sg > 0 ? K.c.good : K.c.bad, 'fill-opacity': o + (b === 3 ? 0.04 : 0) })); }));
++      svg.append(K.axes(pl, { gridOp: 0.25, dash: '2 5' }), K.dividers(pl));
++      [[0, 'mean'], [1, '+1σ'], [-1, '−1σ'], [2, '+2σ'], [-2, '−2σ'], [3, '+3σ'], [-3, '−3σ']].forEach(([z, l]) => { const v = m + z * sd; if (v > pl.hi || v < pl.lo) return; svg.append(S('line', { x1: pl.l, x2: pl.right, y1: r2(pl.y(v)), y2: r2(pl.y(v)), stroke: z === 0 ? K.c.text : Math.abs(z) === 3 ? K.c.bad : K.c.faint, 'stroke-dasharray': z === 0 ? null : '4 4', 'stroke-opacity': 0.8 }), T(pl.right + 5, pl.y(v) + 4, `${l} ${fmt(v, 1)}`, { 'font-size': 10.5 })); });
++      svg.append(S('path', { d: polyline(P.pts.map((p, i) => ({ x: pl.x(i), y: pl.y(p.s) }))), fill: 'none', stroke: K.c.muted, 'stroke-width': 1.3, 'stroke-opacity': 0.7 }), K.hits(pl));
++      const counts = [0, 0, 0, 0];
++      P.pts.forEach((p, i) => { const nt = notes[i]; nt.forEach(t => counts[+t[5] - 1]++); const bad = nt.length;
++        const g = K.dot(pl.x(i), pl.y(p.s), p, bad ? 5 : 3.6, { fill: bad ? K.c.bad : K.c.accent, stroke: K.c.bg });
++        if (bad) { const ring = S('circle', { cx: r2(pl.x(i)), cy: r2(pl.y(p.s)), r: 9, fill: 'none', stroke: K.c.bad, 'stroke-opacity': 0.6, 'pointer-events': 'none' }); svg.append(ring); }
++        svg.append(g); });
++      svg.append(T(pl.l + 4, K.h - 4, `flagged: Rule 1 (3σ) ×${counts[0]} · Rule 2 (2 of 3 beyond 2σ) ×${counts[1]} · Rule 3 (4 of 5 beyond 1σ) ×${counts[2]} · Rule 4 (8 in a row) ×${counts[3]}`, { 'font-size': 10.5 }));
++      return svg;
++    } },
++
++  { id: 'ranked', group: 'niche', name: 'Ranked curve (best → worst)', blurb: 'Episodes sorted from best to worst, so you see the shape of the whole show at once: how many greats, how long the mediocre middle, how deep the tail. Colour strip = installment.', height: 320, compact: true,
++    make(K) {
++      const { P } = K, svg = K.svg(), pl = K.plot({ lo: 0, t: K.compact ? 3 : 34, b: K.compact ? 3 : 38 }), order = [...P.pts].sort((a, b) => b.s - a.s || a.idx - b.idx), bw = Math.max(1.2, pl.step * 0.84);
++      svg.append(K.axes(pl, { x: false, ticks: [0, 2, 4, 6, 8, 10], gridOp: 0.35, dash: '2 5' }), K.hline(pl, P.mean, { color: K.c.faint, label: `mean ${fmt(P.mean)}`, left: false, op: 0.9 }));
++      order.forEach((p, i) => { const x = pl.x(i), y = pl.y(p.s);
++        svg.append(K.bind(S('rect', { x: r2(x - bw / 2), y: r2(y), width: r2(bw), height: r2(Math.max(1, pl.bottom - y)), rx: Math.min(2.5, bw / 3), fill: scoreColor(p.s), ...K.nineStroke(p) }), p, [`rank #${i + 1} of ${P.n}`]));
++        if (!K.compact) { svg.append(S('rect', { x: r2(x - bw / 2), y: pl.bottom + 4, width: r2(bw), height: 4, rx: 1, fill: hue(p.k), 'pointer-events': 'none' }));
++          if (pl.step >= 15) svg.append(T(x, pl.bottom + 20, p.ep, { 'text-anchor': 'middle', 'font-size': 9.5, 'pointer-events': 'none' })); const f = K.flag(x, y - 9, p, 6); if (f) svg.append(f); } });
++      if (!K.compact) { const share = (f) => Math.round(P.pts.filter(f).length / P.n * 100); svg.append(T(pl.l + 6, pl.t + 12, `${share(p => p.s >= 9)}% are 9+ · ${share(p => p.s >= 8)}% are 8+ · ${share(p => p.s < 6)}% are below 6`, { 'font-size': 11.5, fill: K.c.text, 'font-weight': 600 }));
++        if (K.items.length > 1) K.items.forEach((it, k) => svg.append(S('rect', { x: pl.l + 6 + k * 96, y: K.h - 11, width: 10, height: 4, fill: hue(k) }), T(pl.l + 20 + k * 96, K.h - 5, it.name || `#${k + 1}`, { 'font-size': 10 }))); }
++      return svg;
++    } },
++
++  { id: 'lag', group: 'niche', name: 'Lag plot (what follows a great episode?)', blurb: 'Each dot = (previous score → this score). Above the diagonal = it improved. Shows whether great episodes tend to be followed by drops. Click opens the later episode.', height: 440, compact: false,
++    make(K) {
++      const { P } = K, side = Math.min(K.w - 70, K.h - 50), x0 = (K.w - side) / 2 + 10, y0 = 14, svg = K.svg(), lo = Math.max(0, P.lo), sx = (v) => x0 + (v - lo) / (10.4 - lo) * side, sy = (v) => y0 + side - (v - lo) / (10.4 - lo) * side;
++      for (let v = Math.ceil(lo); v <= 10; v++) { svg.append(S('line', { x1: sx(v), x2: sx(v), y1: y0, y2: y0 + side, stroke: K.c.border, 'stroke-opacity': 0.5 }), S('line', { x1: x0, x2: x0 + side, y1: sy(v), y2: sy(v), stroke: K.c.border, 'stroke-opacity': 0.5 }), T(sx(v), y0 + side + 15, v, { 'text-anchor': 'middle' }), T(x0 - 8, sy(v) + 4, v, { 'text-anchor': 'end' })); }
++      svg.append(S('line', { x1: sx(lo), y1: sy(lo), x2: sx(10), y2: sy(10), stroke: K.c.faint, 'stroke-dasharray': '5 4' }), S('line', { x1: sx(P.mean), x2: sx(P.mean), y1: y0, y2: y0 + side, stroke: K.c.warn, 'stroke-dasharray': '3 4', 'stroke-opacity': 0.6 }), S('line', { x1: x0, x2: x0 + side, y1: sy(P.mean), y2: sy(P.mean), stroke: K.c.warn, 'stroke-dasharray': '3 4', 'stroke-opacity': 0.6 }));
++      [['great → great', 1, 1], ['bounce back', 0, 1], ['slump', 0, 0], ['great → flop', 1, 0]].forEach(([l, a, b]) => svg.append(T(a ? x0 + side - 8 : x0 + 8, b ? y0 + 16 : y0 + side - 8, l, { 'text-anchor': a ? 'end' : 'start', 'font-style': 'italic', fill: K.c.faint, 'font-size': 12 })));
++      svg.append(T(x0 + side / 2, y0 + side + 32, 'score of the previous episode', { 'text-anchor': 'middle' }), T(x0 - 38, y0 + side / 2, 'this episode', { 'text-anchor': 'middle', transform: `rotate(-90 ${x0 - 38} ${y0 + side / 2})` }));
++      let up = 0, dn = 0;
++      P.pts.forEach((p, i) => { if (!i || P.pts[i - 1].k !== p.k) return; const q = P.pts[i - 1], jx = (hash(i) - 0.5) * 0.12, jy = (hash(i + 99) - 0.5) * 0.12; p.s > q.s ? up++ : p.s < q.s && dn++;
++        svg.append(K.dot(sx(q.s + jx), sy(p.s + jy), p, 5, { extra: [`after episode ${q.ep} (${q.s})`] })); });
++      svg.append(T(x0 + side + 14, y0 + 14, `${up} improved`, { fill: K.c.good, 'font-weight': 600 }), T(x0 + side + 14, y0 + 32, `${dn} dropped`, { fill: K.c.bad, 'font-weight': 600 }));
++      return svg;
++    } },
++
++  { id: 'boxstrip', group: 'niche', name: 'Box plot + beeswarm', blurb: 'Per season/arc: box = middle 50% of episodes, line = median, diamond = mean, and every episode as a dot. The recommended way to compare ~10–30 points per group.', height: 300, compact: false,
++    make(K) {
++      const { P } = K, rowH = 78, lw = 96, top = 14, rows = K.items.length, total = rowsHeight(K, rows, rowH, top, 38), svg = K.svg(total), lo = Math.max(0, P.lo), pw = K.w - lw - 20, sx = (v) => lw + (v - lo) / (10.4 - lo) * pw;
++      for (let v = Math.ceil(lo); v <= 10; v++) { svg.append(S('line', { x1: sx(v), x2: sx(v), y1: top, y2: top + rows * rowH, stroke: K.c.border, 'stroke-opacity': 0.5 }), T(sx(v), top + rows * rowH + 16, v, { 'text-anchor': 'middle' })); }
++      K.items.forEach((it, k) => { const cy = top + k * rowH + rowH / 2, vals = [...it.scores].sort((a, b) => a - b), q1 = quant(vals, 0.25), q2 = quant(vals, 0.5), q3 = quant(vals, 0.75), mu = mean(vals);
++        svg.append(T(0, cy + 4, it.name || `#${k + 1}`, { 'font-weight': 600, fill: K.c.text }), S('line', { x1: sx(vals[0]), x2: sx(vals[vals.length - 1]), y1: cy, y2: cy, stroke: K.c.faint, 'stroke-width': 1.5 }),
++          S('rect', { x: sx(q1), y: cy - 17, width: Math.max(2, sx(q3) - sx(q1)), height: 34, rx: 5, fill: hue(k, 0.18), stroke: hue(k), 'stroke-width': 1.4 }), S('line', { x1: sx(q2), x2: sx(q2), y1: cy - 17, y2: cy + 17, stroke: hue(k), 'stroke-width': 2.6 }),
++          S('polygon', { points: `${sx(mu)},${cy - 24} ${sx(mu) + 5},${cy - 19} ${sx(mu)},${cy - 14} ${sx(mu) - 5},${cy - 19}`, fill: K.c.warn }));
++        const placed = []; P.pts.filter(p => p.k === k).sort((a, b) => a.s - b.s).forEach(p => { const x = sx(p.s); let y = cy;
++          for (let t = 0; t < 16; t++) { y = cy + (t === 0 ? 0 : (t % 2 ? 1 : -1) * Math.ceil(t / 2) * 9); if (!placed.some(q => Math.hypot(q.x - x, q.y - y) < 8.5)) break; }
++          placed.push({ x, y }); svg.append(K.dot(x, y, p, 3.8)); });
++        svg.append(T(0, cy + 20, `median ${fmt(q2)}`, { 'font-size': 10.5 }), T(0, cy + 33, `mean ${fmt(mu)}`, { 'font-size': 10.5 })); });
++      return svg;
++    } },
++
++  { id: 'raincloud', group: 'niche', name: 'Raincloud plot', blurb: 'Half-violin "cloud" (smoothed distribution) on top, box in the middle, raw episodes as "rain" below. Honest about shape AND individual points. (Overkill under ~15 episodes.)', height: 320, compact: false,
++    make(K) {
++      const { P } = K, rowH = 104, lw = 96, top = 8, rows = K.items.length, total = rowsHeight(K, rows, rowH, top, 38), svg = K.svg(total), lo = Math.max(0, P.lo), pw = K.w - lw - 20, sx = (v) => lw + (v - lo) / (10.4 - lo) * pw;
++      for (let v = Math.ceil(lo); v <= 10; v++) svg.append(S('line', { x1: sx(v), x2: sx(v), y1: top, y2: top + rows * rowH, stroke: K.c.border, 'stroke-opacity': 0.4 }), T(sx(v), top + rows * rowH + 16, v, { 'text-anchor': 'middle' }));
++      K.items.forEach((it, k) => { const base = top + k * rowH + 46, vals = it.scores, sd = sdev(vals), vs = [...vals].sort((a, b) => a - b), iqr = quant(vs, 0.75) - quant(vs, 0.25), bw = clamp(0.9 * Math.min(sd || 1, (iqr || sd || 1) / 1.34) * vals.length ** -0.2, 0.28, 1.2);
++        const grid = Array.from({ length: 80 }, (_, i) => lo + (10 - lo + 0.4) * i / 79), dens = kde(vals, grid, bw), mx = Math.max(...dens, 1e-9);
++        svg.append(T(0, base + 6, it.name || `#${k + 1}`, { 'font-weight': 600, fill: K.c.text }), S('path', { d: `M${r2(sx(grid[0]))},${base}` + grid.map((g, i) => `L${r2(sx(g))},${r2(base - dens[i] / mx * 40)}`).join('') + `L${r2(sx(grid[79]))},${base}Z`, fill: hue(k, 0.35), stroke: hue(k), 'stroke-width': 1.3 }));
++        const q1 = quant(vs, 0.25), q2 = quant(vs, 0.5), q3 = quant(vs, 0.75);
++        svg.append(S('line', { x1: sx(vs[0]), x2: sx(vs[vs.length - 1]), y1: base + 8, y2: base + 8, stroke: K.c.faint }), S('rect', { x: sx(q1), y: base + 3, width: Math.max(2, sx(q3) - sx(q1)), height: 10, rx: 3, fill: K.c.surface, stroke: K.c.text, 'stroke-opacity': 0.7 }), S('line', { x1: sx(q2), x2: sx(q2), y1: base + 3, y2: base + 13, stroke: K.c.warn, 'stroke-width': 2.4 }));
++        P.pts.filter(p => p.k === k).forEach((p, i) => svg.append(K.dot(sx(p.s), base + 26 + hash(p.idx) * 24, p, 3.4))); });
++      return svg;
++    } },
++
++  { id: 'story', group: 'niche', name: 'Story shape (Vonnegut / Reagan)', blurb: 'Smooths the scores into one arc and compares it with the six basic story shapes found by Reagan et al. (2016) – Kurt Vonnegut\'s "shapes of stories". Which one is this show?', height: 400, compact: false,
++    make(K) {
++      const { P } = K, svg = K.svg(), pl = K.plot({ b: 26, t: 112 }), vals = P.pts.map(p => p.s), sm = smoothCurve(vals, Math.max(1.3, P.n * 0.07)), M = 60;
++      const res = Array.from({ length: M }, (_, i) => { const x = i / (M - 1) * (P.n - 1), a = Math.floor(x), b = Math.min(P.n - 1, a + 1); return sm[a] + (sm[b] - sm[a]) * (x - a); });
++      const scores = SHAPES.map(([nm, d, f]) => ({ nm, d, f, r: pearson(res, Array.from({ length: M }, (_, i) => f(i / (M - 1)))) })), best = scores.reduce((a, b) => (b.r > a.r ? b : a));
++      svg.append(K.axes(pl, { gridOp: 0.3, dash: '2 5' }), K.dividers(pl, { labelY: pl.bottom - 6 }));
++      P.pts.forEach((p, i) => svg.append(S('circle', { cx: r2(pl.x(i)), cy: r2(pl.y(p.s)), r: 2.6, fill: scoreColor(p.s), 'fill-opacity': 0.55, 'pointer-events': 'none' })));
++      svg.append(S('path', { d: monotone(sm.map((v, i) => ({ x: pl.x(i), y: pl.y(v) }))), fill: 'none', stroke: K.c.accent2, 'stroke-width': 4, 'stroke-linecap': 'round', style: { filter: `drop-shadow(0 0 6px ${K.c.accent2})` }, 'pointer-events': 'none' }), K.hits(pl));
++      P.pts.forEach((p, i) => { if (p.scene || p.nine) svg.append(K.dot(pl.x(i), pl.y(p.s), p, 3.6)); });
++      svg.append(T(pl.l, 20, `Closest basic shape: ${best.nm}`, { 'font-size': 16, 'font-weight': 700, fill: K.c.text }), T(pl.l, 38, `${best.d} · correlation ${fmt(best.r, 2)} · the six shapes from Reagan et al. 2016:`, { 'font-size': 11 }));
++      const tw = Math.min(88, (K.w - 2 * 14 - 5 * 8) / 6), th = 34; scores.forEach((sc, i) => { const x = 14 + i * (tw + 8), y = 48, hit = sc === best;
++        svg.append(S('rect', { x, y, width: tw, height: th + 16, rx: 6, fill: hit ? K.c.accent : K.c.surface2, 'fill-opacity': hit ? 0.2 : 0.6, stroke: hit ? K.c.accent : K.c.border }),
++          S('path', { d: polyline(Array.from({ length: 20 }, (_, j) => ({ x: x + 8 + j / 19 * (tw - 16), y: y + 6 + (1 - sc.f(j / 19)) * (th - 8) }))), fill: 'none', stroke: hit ? K.c.accent : K.c.muted, 'stroke-width': hit ? 2.2 : 1.4 }), T(x + tw / 2, y + th + 11, sc.nm, { 'text-anchor': 'middle', 'font-size': tw < 70 ? 8.5 : 9.5, fill: hit ? K.c.text : K.c.muted })); });
++      return svg;
++    } },
++
++  { id: 'plateaus', group: 'niche', name: 'Plateaus & deviations', blurb: 'Each season/arc is a flat plateau at its average (dashed = your official rating); stems show how far every episode sits above or below it. Great for spotting arcs that rate higher than their episodes.', height: 320, compact: true,
++    make(K) {
++      const { P } = K, svg = K.svg(), pl = K.plot();
++      svg.append(K.axes(pl, { gridOp: 0.3, dash: '2 5' }), K.dividers(pl));
++      K.items.forEach((it, k) => { const a = P.offsets[k], len = it.scores.length, mu = it.avg ?? mean(it.scores), x0 = pl.l + a * pl.step, x1 = pl.l + (a + len) * pl.step;
++        svg.append(S('line', { x1: r2(x0 + 2), x2: r2(x1 - 2), y1: r2(pl.y(mu)), y2: r2(pl.y(mu)), stroke: K.c.text, 'stroke-width': K.compact ? 1.5 : 2.4, 'stroke-linecap': 'round' }));
++        if (it.official != null && !K.compact) svg.append(S('line', { x1: r2(x0 + 2), x2: r2(x1 - 2), y1: r2(pl.y(it.official)), y2: r2(pl.y(it.official)), stroke: K.c.accent2, 'stroke-width': 1.8, 'stroke-dasharray': '6 4' }), T(x1 - 4, pl.y(it.official) - 5, `official ${fmt(it.official)}`, { 'text-anchor': 'end', fill: K.c.accent2, 'font-size': 10.5 }));
++        if (!K.compact && len > 1 && it.name) svg.append(T((x0 + x1) / 2, pl.y(mu) + 16, `avg ${fmt(mu)}`, { 'text-anchor': 'middle', 'font-size': 10.5 })); });
++      P.pts.forEach((p, i) => { const mu = K.items[p.k].avg ?? mean(K.items[p.k].scores), x = pl.x(i); svg.append(S('line', { x1: r2(x), x2: r2(x), y1: r2(pl.y(mu)), y2: r2(pl.y(p.s)), stroke: p.s >= mu ? K.c.good : K.c.bad, 'stroke-width': K.compact ? 1 : 1.8, 'stroke-opacity': 0.8 }));
++        if (!K.compact) svg.append(K.dot(x, pl.y(p.s), p, 3.8)); });
++      if (!K.compact) svg.append(K.hits(pl));
++      return svg;
++    } },
++
++  { id: 'spiral', group: 'niche', name: 'Spiral', blurb: 'Episodes wind outward along a spiral (one turn = one cour of ~12, or one installment when there are several). Dot size and colour = score. Inspired by Ed Hawkins\' climate spiral; pretty, less precise.', height: 460, compact: 'square', compactH: 62,
++    make(K) {
++      const { P } = K, size = Math.min(K.w, K.h), cx = K.w / 2, cy = K.h / 2, R = size / 2 - (K.compact ? 2 : 22), per = clamp(K.items.length >= 2 ? Math.round(mean(K.items.map(i => i.scores.length))) : 12, 6, 26), turns = Math.max(1, P.n / per), r0 = R * 0.12, dr = (R - r0) / turns, svg = K.svg();
++      const pos = (i) => { const th = -Math.PI / 2 + i / per * 2 * Math.PI, r = r0 + dr * (i / per); return polar(cx, cy, r, th); };
++      if (!K.compact) svg.append(S('path', { d: polyline(Array.from({ length: Math.ceil(P.n * 6) + 1 }, (_, j) => { const [x, y] = pos(j / 6); return { x, y }; })), fill: 'none', stroke: K.c.border, 'stroke-width': 1 }));
++      P.pts.forEach((p, i) => { const [x, y] = pos(i + 0.5), r = Math.max(K.compact ? 1.2 : 2.4, Math.min(dr * 0.46, (K.compact ? 2.8 : 5) + p.s * (K.compact ? 0.22 : 0.5)));
++        if (K.compact) svg.append(S('circle', { cx: r2(x), cy: r2(y), r: r2(Math.min(r, dr * 0.5)), fill: scoreColor(p.s) })); else svg.append(K.dot(x, y, p, r, {})); });
++      if (!K.compact) { svg.append(T(cx, cy + 4, `${P.n}`, { 'text-anchor': 'middle', 'font-size': 20, 'font-weight': 700, fill: K.c.text }), T(cx, cy + 19, 'episodes', { 'text-anchor': 'middle', 'font-size': 10.5 }), T(6, 16, `1 turn = ${per} episodes`, { 'font-size': 10.5 })); }
++      return svg;
++    } },
++
++  { id: 'pulsar', group: 'niche', wide: true, name: 'Pulsar ridgelines (Unknown Pleasures)', blurb: 'Stacked, hidden-line ridges in the style of the 1979 Joy Division cover (itself a 1968 pulsar plot). One ridge per season/arc, or per 8 episodes for a single season.', height: 360, compact: true,
++    make(K) {
++      const { P } = K, rows = K.items.length >= 2 ? K.items.map((it, k) => ({ name: it.name, pts: P.pts.filter(p => p.k === k) })) : Array.from({ length: Math.ceil(P.n / 8) }, (_, j) => ({ name: `ep ${j * 8 + 1}–${Math.min(P.n, j * 8 + 8)}`, pts: P.pts.slice(j * 8, j * 8 + 8) })), nR = rows.length;
++      const rowH = K.compact ? Math.max(5, (K.h - 6) / (nR + 1)) : clamp(40, 22, 60), total = K.compact ? K.h : Math.max(260, nR * rowH + 130); if (!K.compact) K.newHeight = total;
++      const svg = K.svg(total), l = K.compact ? 2 : 90, r = K.compact ? 2 : 24, pw = K.w - l - r, amp = rowH * (K.compact ? 2.4 : 3), maxLen = Math.max(...rows.map(rw => rw.pts.length));
++      svg.append(S('rect', { width: K.w, height: total, rx: K.compact ? 6 : 12, fill: '#0b0b10' }));
++      rows.forEach((rw, j) => { const base = (K.compact ? 4 : 40) + amp * 0.5 + (j + 1) * rowH, stepx = pw / Math.max(maxLen, 1), pts = rw.pts.map((p, i) => ({ x: l + (i + 0.5) * stepx, y: base - clamp((p.s - 3) / 7, 0, 1.05) * amp })), tail = monotone(pts).replace(/^M[^C]*/, ''), last = pts[pts.length - 1];
++        const ridge = `M${r2(l)},${r2(base)}L${r2(pts[0].x)},${r2(pts[0].y)}${tail}L${r2(last.x)},${r2(base)}L${r2(l + pw)},${r2(base)}`;
++        svg.append(S('path', { d: ridge + 'Z', fill: '#0b0b10' }), S('path', { d: ridge, fill: 'none', stroke: '#f1f5f9', 'stroke-width': K.compact ? 1 : 1.5, 'stroke-linejoin': 'round' }));
++        if (!K.compact) { svg.append(T(6, base + 4, rw.name || `#${j + 1}`, { fill: '#cbd5e1', 'font-weight': 600, 'font-size': 11 })); rw.pts.forEach((p, i) => svg.append(K.dot(pts[i].x, pts[i].y, p, 2.6, { fill: '#f1f5f9', stroke: '#0b0b10', sw: 1 }))); } });
++      return svg;
++    } },
++
++  { id: 'piano', group: 'niche', wide: true, name: 'Piano roll (with sound)', blurb: 'Each episode is a note: higher score = higher pitch, snapped to a pentatonic scale so it always sounds pleasant. Press ▶ to HEAR the show; click a note to hear one and open it.', height: 360, compact: false,
++    make(K) {
++      K.el.__stop?.();
++      const { P } = K, svg = K.svg(), pl = K.plot({ l: 36, t: 40, b: 28, lo: 0, hi: 15 }), rowH = pl.ph / 15, bw = Math.max(3, pl.step * 0.9);
++      for (let i = 0; i < 15; i++) { const y = pl.bottom - (i + 1) * rowH, tonic = i % 5 === 0; svg.append(S('rect', { x: pl.l, y: r2(y), width: pl.pw, height: r2(rowH), fill: i % 2 ? K.c.surface2 : 'transparent', 'fill-opacity': 0.5 }), T(pl.l - 6, y + rowH / 2 + 4, NOTE_NAMES[i % 5] + (4 + Math.floor(i / 5)), { 'text-anchor': 'end', 'font-size': 10, fill: tonic ? K.c.text : K.c.faint })); }
++      let ctx = null; const tone = (idx, dur = 0.28, at = 0) => { try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + at; o.type = 'triangle'; o.frequency.value = noteFreq(idx); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.22, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + dur + 0.05); } catch (_) {} };
++      const notes = P.pts.map((p, i) => { const idx = noteIdx(p.s), y = pl.bottom - (idx + 1) * rowH, r = S('rect', { x: r2(pl.x(i) - bw / 2), y: r2(y + 1), width: r2(bw), height: r2(rowH - 2), rx: 3, fill: scoreColor(p.s), ...K.nineStroke(p) });
++        K.bind(r, p); r.addEventListener('click', () => tone(idx)); svg.append(r); const f = K.flag(pl.x(i), y - 7, p, 5.5); if (f) svg.append(f); return r; });
++      const head = S('line', { x1: pl.l, x2: pl.l, y1: pl.t - 4, y2: pl.bottom, stroke: K.c.text, 'stroke-width': 2, 'stroke-opacity': 0, 'pointer-events': 'none' }); svg.append(head);
++      let timer = null, cur = -1; const lab = T(pl.l + 112, 24, '', { fill: K.c.text, 'font-size': 12, 'font-weight': 600 });
++      const btn = S('g', { style: { cursor: 'pointer' } }, S('rect', { x: pl.l, y: 8, width: 100, height: 26, rx: 13, fill: K.c.accent }), T(pl.l + 50, 25.5, '▶ Play', { 'text-anchor': 'middle', fill: '#10131a', 'font-weight': 700, 'font-size': 12.5 })); const btnText = btn.querySelector('text');
++      const stop = () => { clearInterval(timer); timer = null; head.setAttribute('stroke-opacity', 0); notes.forEach(n => n.setAttribute('stroke-width', 0)); btnText.textContent = '▶ Play'; lab.textContent = ''; }; K.el.__stop = stop;
++      btn.addEventListener('click', () => { if (timer) return stop(); cur = -1; const gap = P.n > 60 ? 70 : P.n > 30 ? 120 : 190; btnText.textContent = '■ Stop'; head.setAttribute('stroke-opacity', 0.8);
++        timer = setInterval(() => { cur++; if (cur >= P.n) return stop(); const p = P.pts[cur]; tone(noteIdx(p.s), gap / 1000 * 1.6); head.setAttribute('x1', pl.x(cur)); head.setAttribute('x2', pl.x(cur)); notes.forEach((n, i) => { n.setAttribute('stroke', K.c.text); n.setAttribute('stroke-width', i === cur ? 2.4 : p.nine && i === cur ? 2 : 0); }); lab.textContent = `${K.title(p)} · ${p.s}`; }, gap); });
++      svg.append(btn, lab);
++      const every = Math.max(1, Math.ceil(P.n / Math.floor(pl.pw / 26))); P.pts.forEach((p, i) => { if (i % every === 0) svg.append(T(pl.x(i), pl.bottom + 17, p.ep, { 'text-anchor': 'middle', 'font-size': 10.5 })); });
++      return svg;
++    } },
++
++  { id: 'renko', group: 'niche', name: 'Renko bricks', blurb: 'A trader\'s chart that ignores small wobble: a new brick only appears when the score moves a full "brick size" (shown below). Reversals need two bricks of movement. Each brick links to the episode that created it.', height: 340, compact: false,
++    make(K) {
++      const { P } = K, bsz = Math.max(0.25, Math.round(P.sd / 2 * 4) / 4 || 0.5), bricks = []; let hi = P.pts[0].s, lo = hi;
++      P.pts.slice(1).forEach(p => { if (p.k !== P.pts[p.idx - 1].k) { hi = lo = p.s; return; } let guard = 0;
++        while (guard++ < 40 && p.s >= hi + bsz) { bricks.push({ lo: hi, hi: hi + bsz, up: true, p }); lo = hi; hi += bsz; }
++        while (guard++ < 80 && p.s <= lo - bsz) { bricks.push({ lo: lo - bsz, hi: lo, up: false, p }); hi = lo; lo -= bsz; } });
++      const svg = K.svg(), pl = K.plot({ t: 26 }), m = Math.max(1, bricks.length), bx = (i) => pl.l + (i + 0.5) * pl.pw / m, bw = Math.max(3, pl.pw / m * 0.92);
++      svg.append(K.axes(pl, { x: false, gridOp: 0.3, dash: '2 5' }));
++      bricks.forEach((b, i) => { const r = S('rect', { x: r2(bx(i) - bw / 2), y: r2(pl.y(b.hi)), width: r2(bw), height: r2(Math.max(2, pl.y(b.lo) - pl.y(b.hi))), rx: 2, fill: b.up ? K.c.good : K.c.bad, 'fill-opacity': 0.85, stroke: b.p.nine ? K.c.warn : K.c.bg, 'stroke-width': b.p.nine ? 2 : 1 });
++        K.hover(r, () => ({ title: `Brick ${i + 1} (${b.up ? '▲' : '▼'}) ← ${K.title(b.p)}`, lines: [`score ${b.p.s}`, `brick ${fmt(b.lo, 2)} → ${fmt(b.hi, 2)}`] }), K.onPoint ? () => K.onPoint(b.p.k, b.p.ep) : null); svg.append(r); });
++      svg.append(T(pl.l, 16, `brick size ${fmt(bsz, 2)} pts · ${bricks.length} bricks from ${P.n} episodes${bricks.length < 3 ? ' – this show barely moves' : ''}`, { fill: K.c.text, 'font-weight': 600, 'font-size': 12 }));
++      return svg;
++    } },
++
++  { id: 'running', group: 'niche', name: 'Running average (settling)', blurb: 'The average-so-far after each episode, with a ±1 standard-error ribbon that narrows as evidence builds. Shows when your opinion of the show "settled" and which episodes moved it.', height: 320, compact: true,
++    make(K) {
++      const { P } = K, svg = K.svg(), pl = K.plot(), run = [], vals = P.pts.map(p => p.s); vals.forEach((_, i) => { const w = vals.slice(0, i + 1), sd = sdev(w); run.push({ m: mean(w), se: i ? sd / Math.sqrt(i + 1) : 0 }); });
++      svg.append(K.axes(pl, { gridOp: 0.3, dash: '2 5' }), K.dividers(pl));
++      const up = run.map((r, i) => ({ x: pl.x(i), y: pl.y(Math.min(10.4, r.m + r.se)) })), dn = run.map((r, i) => ({ x: pl.x(i), y: pl.y(Math.max(pl.lo, r.m - r.se)) }));
++      svg.append(S('path', { d: monotone(up) + 'L' + monotone([...dn].reverse()).slice(1) + 'Z', fill: K.c.accent, 'fill-opacity': 0.16 }));
++      P.pts.forEach((p, i) => svg.append(S('circle', { cx: r2(pl.x(i)), cy: r2(pl.y(p.s)), r: K.compact ? 1 : 2.6, fill: scoreColor(p.s), 'fill-opacity': 0.5, 'pointer-events': 'none' })));
++      svg.append(S('path', { d: monotone(run.map((r, i) => ({ x: pl.x(i), y: pl.y(r.m) }))), fill: 'none', stroke: K.c.accent, 'stroke-width': K.compact ? 1.6 : 2.6, 'stroke-linecap': 'round' }));
++      if (!K.compact) { const fin = run[run.length - 1].m; let settle = run.length - 1; while (settle > 0 && Math.abs(run[settle - 1].m - fin) < 0.15) settle--;
++        svg.append(K.hline(pl, fin, { color: K.c.warn, label: `final ${fmt(fin, 2)}`, left: false }), S('line', { x1: r2(pl.x(settle)), x2: r2(pl.x(settle)), y1: pl.t, y2: pl.bottom, stroke: K.c.accent2, 'stroke-dasharray': '3 3' }), T(pl.x(settle) + (settle > P.n / 2 ? -5 : 5), pl.t + 12, `settles within ±0.15 from episode ${P.pts[settle].idx + 1}`, { fill: K.c.accent2, 'font-size': 11, 'text-anchor': settle > P.n / 2 ? 'end' : 'start' }), K.hits(pl, (p, i) => [`running average ${fmt(run[i].m, 2)} (±${fmt(run[i].se, 2)})`]));
++        P.pts.forEach((p, i) => { if (p.scene || p.nine) svg.append(K.dot(pl.x(i), pl.y(p.s), p, 3.4)); }); }
++      return svg;
++    } },
++
++  { id: 'trend', group: 'niche', name: 'Trendlines (Graph TV style)', blurb: 'Scatter of every episode plus a least-squares trendline per season/arc, labelled with its slope in points per episode – the style popularised by GraphTV.', height: 340, compact: true,
++    make(K) {
++      const { P } = K, svg = K.svg(), pl = K.plot();
++      svg.append(K.axes(pl, { gridOp: 0.3, dash: '2 5' }), K.dividers(pl));
++      const lines = [];
++      K.items.forEach((it, k) => { const n = it.scores.length, a = P.offsets[k]; if (n < 3) return; const { b, a: ic } = ols(it.scores.map((_, i) => i), it.scores), y0 = clamp(ic, 0, 10), y1 = clamp(ic + b * (n - 1), 0, 10); lines.push({ k, b, n });
++        svg.append(S('line', { x1: r2(pl.x(a)), x2: r2(pl.x(a + n - 1)), y1: r2(pl.y(ic)), y2: r2(pl.y(ic + b * (n - 1))), stroke: hue(k), 'stroke-width': K.compact ? 1.8 : 2.8, 'stroke-linecap': 'round', 'stroke-opacity': 0.95 })); });
++      if (!K.compact) { svg.append(K.hits(pl)); P.pts.forEach((p, i) => svg.append(K.dot(pl.x(i), pl.y(p.s), p, 3.8)));
++        lines.slice(0, 8).forEach((l, j) => svg.append(S('rect', { x: pl.l + 6 + j * 118, y: pl.t - 2, width: 10, height: 4, rx: 2, fill: hue(l.k) }), T(pl.l + 20 + j * 118, pl.t + 3, `${K.items[l.k].name || '#' + (l.k + 1)}: ${l.b >= 0 ? '+' : ''}${fmt(l.b, 2)}/ep`, { 'font-size': 10.5, fill: l.b >= 0 ? K.c.good : K.c.bad }))); }
++      else P.pts.forEach((p, i) => svg.append(S('circle', { cx: r2(pl.x(i)), cy: r2(pl.y(p.s)), r: 1.3, fill: scoreColor(p.s) })));
++      return svg;
++    } },
++];
+diff --git a/web/js/epgraphs/stylish.js b/web/js/epgraphs/stylish.js
+new file mode 100644
+index 0000000..0c6b58c
+--- /dev/null
++++ b/web/js/epgraphs/stylish.js
+@@ -0,0 +1,167 @@
++import { S, T, r2, clamp, mean, monotone, polyline, starPts, polar, sector, uid } from './kit.js';
++import { fmt, scoreColor } from '../ui.js';
++
++const bySeg = (P) => P.items.map((_, k) => P.pts.filter(p => p.k === k)).filter(a => a.length);
++const rolling = (vals, w) => vals.map((_, i) => { const a = Math.max(0, i - Math.floor(w / 2)), b = Math.min(vals.length, i + Math.ceil(w / 2)); return mean(vals.slice(a, b)); });
++/** axes drawn in light ink for dark panels */
++function darkAxes(K, svg, pl, ink, grid, op = 0.16) {
++  if (K.compact) return;
++  const ticks = Array.from({ length: Math.floor(10 - pl.lo) + 1 }, (_, i) => pl.lo + i).filter(v => v <= 10), every = Math.max(1, Math.ceil(K.P.n / Math.floor(pl.pw / 26)));
++  ticks.forEach(v => { svg.append(S('line', { x1: pl.l, x2: pl.right, y1: r2(pl.y(v)), y2: r2(pl.y(v)), stroke: grid, 'stroke-opacity': op })); svg.append(T(pl.l - 8, pl.y(v) + 4, v, { 'text-anchor': 'end', fill: ink })); });
++  K.P.pts.forEach((p, i) => { if (i % every === 0) svg.append(T(pl.x(i), pl.bottom + 17, p.ep, { 'text-anchor': 'middle', fill: ink, 'font-size': 10.5 })); });
++  K.P.offsets.forEach((off, k) => { if (k > 0) svg.append(S('line', { x1: r2(pl.l + off * pl.step), x2: r2(pl.l + off * pl.step), y1: pl.t, y2: pl.bottom, stroke: ink, 'stroke-opacity': 0.35, 'stroke-dasharray': '4 4' })); const nm = K.items[k].name; if (nm && K.items.length > 1) svg.append(T(pl.l + off * pl.step + 6, pl.t + 12, nm, { fill: ink, 'font-weight': 600, 'font-size': 10.5 })); });
++}
++
++function radial(K, area) {
++  const { P } = K, size = Math.min(K.w, K.h), cx = K.w / 2, cy = K.h / 2, R = size / 2 - (K.compact ? 1 : 30), ri = R * (area ? 0.05 : 0.25), n = P.n, step = 2 * Math.PI / n, a0 = -Math.PI / 2;
++  const rr = (v) => area ? ri + (R - ri) * Math.sqrt(clamp(v, 0, 10) / 10) : ri + (R - ri) * clamp(v, 0, 10) / 10, svg = K.svg();
++  if (!K.compact) [5, 10].forEach(v => { svg.append(S('circle', { cx, cy, r: r2(rr(v)), fill: 'none', stroke: K.c.border, 'stroke-dasharray': v === 10 ? null : '3 4' }), T(cx + 3, cy - rr(v) + 11, v, { 'font-size': 9.5, fill: K.c.faint })); });
++  P.pts.forEach((p, i) => {
++    const g = step * (n > 1 ? 0.07 : 0), s0 = a0 + i * step + g, s1 = a0 + (i + 1) * step - g, mid = (s0 + s1) / 2, r1 = rr(p.s);
++    svg.append(K.bind(S('path', { d: sector(cx, cy, ri, r1, s0, s1), fill: scoreColor(p.s), ...K.nineStroke(p) }), p));
++    const [fx, fy] = polar(cx, cy, r1 + 11, mid), f = K.flag(fx, fy, p, 6); if (f) svg.append(f);
++  });
++  if (!K.compact) {
++    const every = Math.ceil(n / 24); P.pts.forEach((p, i) => { if (i % every === 0) { const [x, y] = polar(cx, cy, R + 15, a0 + (i + 0.5) * step); svg.append(T(x, y + 3.5, p.ep, { 'text-anchor': 'middle', 'font-size': 9.5 })); } });
++    P.offsets.forEach((off, k) => { if (k > 0) { const [x0, y0] = polar(cx, cy, ri - 4, a0 + off * step), [x1, y1] = polar(cx, cy, R + 4, a0 + off * step); svg.append(S('line', { x1: r2(x0), y1: r2(y0), x2: r2(x1), y2: r2(y1), stroke: K.c.text, 'stroke-opacity': 0.4, 'stroke-dasharray': '3 3' })); } });
++    if (area) svg.append(T(6, 16, 'mean ' + fmt(P.mean), { 'font-size': 13, 'font-weight': 700, fill: K.c.text }), T(6, 32, 'area = score', { 'font-size': 10.5 }));
++    else { svg.append(T(cx, cy + 4, fmt(P.mean), { 'text-anchor': 'middle', 'font-size': 22, 'font-weight': 700, fill: K.c.text }), T(cx, cy + 20, 'mean', { 'text-anchor': 'middle', 'font-size': 10.5 }));
++      if (K.items.length === 1 && K.items[0].official != null) svg.append(T(cx, cy - 18, 'official ' + fmt(K.items[0].official), { 'text-anchor': 'middle', 'font-size': 10.5, fill: K.c.accent2 })); }
++  }
++  return svg;
++}
++const hexPts = (cx, cy, r) => Array.from({ length: 6 }, (_, i) => { const a = Math.PI / 3 * i - Math.PI / 6; return `${r2(cx + r * Math.cos(a))},${r2(cy + r * Math.sin(a))}`; }).join(' ');
++
++export const STYLISH = [
++  { id: 'aurora', group: 'stylish', name: 'Aurora (gradient area)', blurb: 'A smooth curve over a glowing gradient, with the ±1σ band as a soft ribbon. Modern dashboard look.', height: 320, compact: true,
++    make(K) {
++      const { P } = K, svg = K.svg(), pl = K.plot(), id = uid();
++      svg.append(S('defs', {}, S('linearGradient', { id, x1: 0, y1: 0, x2: 0, y2: 1 }, S('stop', { offset: '0%', 'stop-color': K.c.accent, 'stop-opacity': 0.6 }), S('stop', { offset: '100%', 'stop-color': K.c.accent, 'stop-opacity': 0 }))));
++      svg.append(K.axes(pl, { gridOp: 0.3, dash: '2 5' }), K.dividers(pl));
++      const hiY = pl.y(Math.min(10.4, P.mean + P.sd)), loY = pl.y(Math.max(pl.lo, P.mean - P.sd));
++      svg.append(S('rect', { x: pl.l, width: pl.pw, y: r2(hiY), height: r2(Math.max(0, loY - hiY)), fill: K.c.accent2, 'fill-opacity': 0.09 }), K.itemLines(pl));
++      bySeg(P).forEach(seg => { const pts = seg.map(p => ({ x: pl.x(p.idx), y: pl.y(p.s) })), d = monotone(pts);
++        svg.append(S('path', { d: `${d}L${r2(pts[pts.length - 1].x)},${r2(pl.bottom)}L${r2(pts[0].x)},${r2(pl.bottom)}Z`, fill: `url(#${id})` }),
++          S('path', { d, fill: 'none', stroke: K.c.accent, 'stroke-width': K.compact ? 1.8 : 2.8, 'stroke-linecap': 'round', style: K.compact ? {} : { filter: `drop-shadow(0 0 6px ${K.c.accent})` } })); });
++      if (!K.compact) { svg.append(K.hits(pl)); P.pts.forEach(p => svg.append(K.dot(pl.x(p.idx), pl.y(p.s), p, 4))); }
++      return svg;
++    } },
++
++  { id: 'neon', group: 'stylish', name: 'Neon synthwave', blurb: 'Dark panel, magenta-to-cyan glowing line and glowing nodes. Purely for the vibe.', height: 320, compact: true,
++    make(K) {
++      const { P } = K, svg = K.svg(), pl = K.plot({ l: K.compact ? 5 : 44, r: K.compact ? 5 : 22, t: K.compact ? 5 : 22, b: K.compact ? 5 : 32 }), id = uid(), glow = 'f' + id;
++      svg.append(S('defs', {}, S('linearGradient', { id: 'b' + id, x1: 0, y1: 0, x2: 0, y2: 1 }, S('stop', { offset: '0%', 'stop-color': '#1c0b33' }), S('stop', { offset: '100%', 'stop-color': '#07040f' })),
++        S('linearGradient', { id: 'l' + id, gradientUnits: 'userSpaceOnUse', x1: pl.l, x2: pl.right, y1: 0, y2: 0 }, S('stop', { offset: '0%', 'stop-color': '#ff3df2' }), S('stop', { offset: '100%', 'stop-color': '#22e5ff' })),
++        S('filter', { id: glow, x: '-20%', y: '-20%', width: '140%', height: '140%' }, S('feGaussianBlur', { stdDeviation: 3.5, result: 'b' }), S('feMerge', {}, S('feMergeNode', { in: 'b' }), S('feMergeNode', { in: 'SourceGraphic' })))));
++      svg.append(S('rect', { width: K.w, height: K.h, rx: K.compact ? 6 : 14, fill: `url(#b${id})` }));
++      darkAxes(K, svg, pl, '#a99bd6', '#ff3df2', 0.2);
++      if (!K.compact) { const every = Math.max(1, Math.ceil(P.n / Math.floor(pl.pw / 26))); P.pts.forEach((p, i) => { if (i % every === 0) svg.append(S('line', { x1: r2(pl.x(i)), x2: r2(pl.x(i)), y1: pl.t, y2: pl.bottom, stroke: '#22e5ff', 'stroke-opacity': 0.07 })); }); }
++      bySeg(P).forEach(seg => svg.append(S('path', { d: monotone(seg.map(p => ({ x: pl.x(p.idx), y: pl.y(p.s) }))), fill: 'none', stroke: `url(#l${id})`, 'stroke-width': K.compact ? 1.8 : 3, 'stroke-linecap': 'round', filter: K.compact ? null : `url(#${glow})` })));
++      if (!K.compact) { svg.append(K.hits(pl)); P.pts.forEach(p => { const g = K.dot(pl.x(p.idx), pl.y(p.s), p, 3.8, { fill: '#ffffff', stroke: '#22e5ff', sw: 1.6 }); g.style.filter = 'drop-shadow(0 0 4px #22e5ff)'; svg.append(g); }); }
++      return svg;
++    } },
++
++  { id: 'ekg', group: 'stylish', name: 'Cardiogram (ECG)', blurb: 'A heart-monitor trace that draws itself left to right with a bright leading dot. Your show\'s pulse.', height: 300, compact: true,
++    make(K) {
++      const { P } = K, svg = K.svg(), pl = K.plot({ l: K.compact ? 4 : 40, r: K.compact ? 4 : 16, t: K.compact ? 4 : 30, b: K.compact ? 4 : 30 }), g = '#4ade80', id = uid();
++      svg.append(S('rect', { width: K.w, height: K.h, rx: K.compact ? 6 : 12, fill: '#04140b' }));
++      if (!K.compact) { for (let x = 0; x < K.w; x += 14) svg.append(S('line', { x1: x, x2: x, y1: 0, y2: K.h, stroke: '#14532d', 'stroke-opacity': x % 70 === 0 ? 0.7 : 0.3 })); for (let y = 0; y < K.h; y += 14) svg.append(S('line', { x1: 0, x2: K.w, y1: y, y2: y, stroke: '#14532d', 'stroke-opacity': y % 70 === 0 ? 0.7 : 0.3 })); }
++      darkAxes(K, svg, pl, '#4ade80aa', '#4ade80', 0);
++      const pts = P.pts.map(p => ({ x: pl.x(p.idx), y: pl.y(p.s) })), d = polyline(pts);
++      svg.append(S('path', { id, d, fill: 'none', stroke: g, 'stroke-width': K.compact ? 1.6 : 2.4, 'stroke-linejoin': 'round', pathLength: 1, class: K.compact ? null : 'epg-draw', style: K.compact ? {} : { filter: `drop-shadow(0 0 5px ${g})` } }));
++      if (!K.compact) {
++        svg.append(S('circle', { r: 5.5, fill: '#eafff1', style: { filter: `drop-shadow(0 0 7px ${g})` } }, S('animateMotion', { path: d, dur: '2.8s', fill: 'freeze', calcMode: 'linear' })));
++        svg.append(T(pl.l, 18, `AVG ${fmt(P.mean)}   LOW ${fmt(P.min)}   HIGH ${fmt(P.max)}   ${P.n} EPS`, { fill: g, 'font-family': 'ui-monospace,monospace', 'font-size': 12, 'font-weight': 700 }));
++        svg.append(K.hits(pl)); P.pts.forEach(p => { const dd = K.dot(pl.x(p.idx), pl.y(p.s), p, 3.2, { fill: '#04140b', stroke: g, sw: 1.6 }); dd.setAttribute('class', 'epg-fadein'); svg.append(dd); });
++      }
++      return svg;
++    } },
++
++  { id: 'skyline', group: 'stylish', wide: true, name: 'City skyline', blurb: 'Each episode is a building: taller = better, and more windows light up. Favourite scenes get an antenna star, 9+ episodes a golden beacon.', height: 330, compact: true,
++    make(K) {
++      const { P } = K, svg = K.svg(), pl = K.plot({ l: K.compact ? 2 : 34, r: K.compact ? 2 : 10, t: K.compact ? 2 : 26, b: K.compact ? 2 : 24, lo: 0, hi: 10.2 }), id = uid();
++      svg.append(S('defs', {}, S('linearGradient', { id, x1: 0, y1: 0, x2: 0, y2: 1 }, S('stop', { offset: '0%', 'stop-color': '#0b1026' }), S('stop', { offset: '100%', 'stop-color': '#2a2350' }))));
++      svg.append(S('rect', { width: K.w, height: K.h, rx: K.compact ? 6 : 12, fill: `url(#${id})` }));
++      if (!K.compact) { for (let i = 0; i < 46; i++) svg.append(S('circle', { cx: r2((i * 97.3) % K.w), cy: r2(8 + ((i * 53.7) % (K.h * 0.45))), r: i % 7 ? 0.8 : 1.4, fill: '#fff', 'fill-opacity': 0.35 + (i % 4) * 0.15 })); svg.append(S('circle', { cx: K.w - 70, cy: 52, r: 20, fill: '#fde68a', 'fill-opacity': 0.9 }), S('circle', { cx: K.w - 62, cy: 47, r: 18, fill: '#1a1740' })); }
++      const bw = Math.max(1.5, pl.step * (K.compact ? 0.86 : 0.78));
++      P.pts.forEach((p, i) => {
++        const x = pl.x(i), y = pl.y(p.s), hh = pl.bottom - y, col = scoreColor(p.s);
++        const b = S('rect', { x: r2(x - bw / 2), y: r2(y), width: r2(bw), height: r2(Math.max(1, hh)), fill: K.compact ? col : '#151a33', 'fill-opacity': K.compact ? 0.85 : 1, stroke: K.compact ? null : col, 'stroke-opacity': 0.55, ...(p.nine && !K.compact ? { stroke: K.c.warn, 'stroke-opacity': 1, 'stroke-width': 2 } : {}) });
++        svg.append(K.bind(b, p));
++        if (!K.compact) {
++          svg.append(S('rect', { x: r2(x - bw / 2), y: r2(y), width: r2(bw), height: 3, fill: col, 'pointer-events': 'none' }));
++          if (bw >= 11) { const cols = Math.max(1, Math.floor((bw - 4) / 8)), rows = Math.floor((hh - 10) / 11);
++            for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { const hsh = ((i * 7919 + r * 104729 + c * 1299709) % 1000) / 1000; if (hsh < p.s / 10 * 0.9) svg.append(S('rect', { x: r2(x - bw / 2 + 4 + c * ((bw - 8) / cols) + 1), y: r2(y + 9 + r * 11), width: Math.max(2, (bw - 8) / cols - 3), height: 5, fill: col, 'fill-opacity': 0.85, 'pointer-events': 'none' })); } }
++          if (p.scene) { svg.append(S('line', { x1: r2(x), x2: r2(x), y1: r2(y), y2: r2(y - 12), stroke: '#94a3b8', 'pointer-events': 'none' })); const f = K.flag(x, y - 19, p, 7); if (f) svg.append(f); }
++          if (p.nine && !p.scene) svg.append(S('circle', { cx: r2(x), cy: r2(y - 6), r: 3.2, fill: K.c.warn, style: { filter: `drop-shadow(0 0 4px ${K.c.warn})` }, 'pointer-events': 'none' }));
++        }
++      });
++      if (!K.compact) { svg.append(S('line', { x1: pl.l, x2: pl.right, y1: pl.bottom, y2: pl.bottom, stroke: '#475569' })); darkAxes(K, svg, { ...pl, lo: 0 }, '#8b93b8', '#8b93b8', 0); }
++      return svg;
++    } },
++
++  { id: 'radial', group: 'stylish', name: 'Radial bars', blurb: 'Episodes clockwise around a circle, bar length = score. Pretty and compact – but studies show circular charts are read less accurately than straight ones.', height: 440, compact: 'square', compactH: 62, make: (K) => radial(K, false) },
++  { id: 'rose', group: 'stylish', name: 'Nightingale rose', blurb: 'Florence Nightingale\'s coxcomb: wedge AREA (not length) tracks the score, so great episodes bloom while weak ones shrink away.', height: 440, compact: 'square', compactH: 62, make: (K) => radial(K, true) },
++
++  { id: 'mountains', group: 'stylish', wide: true, name: 'Mountain range', blurb: 'The actual scores are the front ridge; behind it, two smoother ridges show the trend (3-episode and 9-episode averages) fading into the dusk.', height: 320, compact: true,
++    make(K) {
++      const { P } = K, svg = K.svg(), pl = K.plot({ l: K.compact ? 0 : 34, r: K.compact ? 0 : 6, t: K.compact ? 2 : 10, b: K.compact ? 0 : 26, lo: Math.max(0, P.lo - 1) }), id = uid();
++      svg.append(S('defs', {}, S('linearGradient', { id, x1: 0, y1: 0, x2: 0, y2: 1 }, S('stop', { offset: '0%', 'stop-color': '#1e1b4b' }), S('stop', { offset: '55%', 'stop-color': '#7c3aed' }), S('stop', { offset: '100%', 'stop-color': '#fb923c' }))));
++      svg.append(S('rect', { width: K.w, height: K.h, rx: K.compact ? 6 : 12, fill: `url(#${id})` }), S('circle', { cx: K.w * 0.78, cy: pl.t + pl.ph * 0.3, r: K.compact ? 8 : 28, fill: '#fde68a', 'fill-opacity': 0.9 }));
++      const vals = P.pts.map(p => p.s);
++      [[9, '#3b1d7a', 0.75], [3, '#1e1556', 0.88], [1, '#120e33', 0.95]].forEach(([w, fill, op], li) => {
++        const sm = li === 2 ? vals : rolling(vals, w), pts = sm.map((v, i) => ({ x: pl.x(i), y: pl.y(v) })), d = monotone(pts);
++        svg.append(S('path', { d: `${d}L${r2(pts[pts.length - 1].x)},${r2(pl.bottom)}L${r2(pts[0].x)},${r2(pl.bottom)}Z`, fill, 'fill-opacity': op }));
++        if (li === 2) svg.append(S('path', { d, fill: 'none', stroke: '#fcd9a8', 'stroke-opacity': 0.6, 'stroke-width': 1.2 }));
++      });
++      if (!K.compact) { darkAxes(K, svg, pl, '#e9d5ffcc', '#e9d5ff', 0.08); svg.append(K.hits(pl)); P.pts.forEach(p => { if (p.scene || p.nine || P.n < 60) svg.append(K.dot(pl.x(p.idx), pl.y(p.s), p, 3, { fill: '#fde68a', stroke: '#0a0820', sw: 1 })); }); }
++      return svg;
++    } },
++
++  { id: 'hexgrid', group: 'stylish', wide: true, name: 'Honeycomb', blurb: 'Episodes as hexagonal cells in a honeycomb, one cluster per season. Score inside, colour outside.', height: 220, compact: false,
++    make(K) {
++      const { P } = K, r = 23, hw = Math.sqrt(3) * r, lw = K.items.length > 1 ? 86 : 0, cols = Math.max(1, Math.floor((K.w - lw - hw / 2 - 6) / hw));
++      let y = r + 4; const parts = [];
++      K.items.forEach((it, k) => { const rows = Math.ceil(it.scores.length / cols); parts.push({ k, y, rows }); y += rows * 1.5 * r + r * 0.7 + 8; });
++      const total = y - 8 - r * 0.7 + r + 6; K.newHeight = total; const svg = K.svg(total);
++      parts.forEach(({ k, y: y0 }) => {
++        if (lw) svg.append(T(0, y0 + 4, K.items[k].name || `#${k + 1}`, { 'font-weight': 600, fill: K.c.text }));
++        P.pts.filter(p => p.k === k).forEach(p => { const c = p.i % cols, rw = Math.floor(p.i / cols), cx = lw + hw / 2 + c * hw + (rw % 2 ? hw / 2 : 0), cy = y0 + rw * 1.5 * r;
++          const hex = S('polygon', { points: hexPts(cx, cy, r - 1.5), fill: scoreColor(p.s), stroke: p.nine ? K.c.warn : K.c.bg, 'stroke-width': p.nine ? 2.6 : 2, 'stroke-linejoin': 'round' });
++          svg.append(K.bind(hex, p), T(cx, cy + 4.5, fmt(p.s, 1), { 'text-anchor': 'middle', fill: '#10131a', 'font-weight': 700, 'font-size': 12, 'pointer-events': 'none' }));
++          if (p.scene) svg.append(S('polygon', { points: starPts(cx, cy - r + 7, 5), fill: '#10131a', 'pointer-events': 'none' })); });
++      });
++      return svg;
++    } },
++
++  { id: 'vu', group: 'stylish', name: 'VU meter (LED equaliser)', blurb: 'A stereo-equaliser wall: every episode is a column of LEDs lit up to its score, coloured red → cyan by level.', height: 300, compact: true,
++    make(K) {
++      const { P } = K, svg = K.svg(), pl = K.plot({ l: K.compact ? 3 : 14, r: K.compact ? 3 : 14, t: K.compact ? 3 : 20, b: K.compact ? 3 : 26, lo: 0, hi: 10 }), segs = K.compact ? 8 : 20, sh = pl.ph / segs, bw = Math.max(1.5, pl.step * 0.78);
++      svg.append(S('rect', { width: K.w, height: K.h, rx: K.compact ? 6 : 12, fill: '#0b0d14' }));
++      P.pts.forEach((p, i) => {
++        const x = pl.x(i), lit = Math.round(p.s / 10 * segs), g = S('g', {});
++        for (let s = 0; s < segs; s++) { const on = s < lit, v = (s + 0.5) / segs * 10;
++          g.append(S('rect', { x: r2(x - bw / 2), y: r2(pl.bottom - (s + 1) * sh + 1), width: r2(bw), height: r2(Math.max(1, sh - 2)), rx: Math.min(2, bw / 3), fill: on ? scoreColor(v) : '#1b2030', 'fill-opacity': on ? (s === lit - 1 ? 1 : 0.88) : 1, ...(on && s === lit - 1 && p.nine && !K.compact ? { stroke: K.c.warn, 'stroke-width': 1.6 } : {}) })); }
++        const hit = S('rect', { x: r2(x - pl.step / 2), y: pl.t, width: r2(pl.step), height: pl.ph, fill: 'transparent' }); K.bind(hit, p);
++        svg.append(g, hit); const f = K.flag(x, pl.bottom - lit * sh - 9, p, 6); if (f) svg.append(f);
++      });
++      if (!K.compact) { const every = Math.max(1, Math.ceil(P.n / Math.floor(pl.pw / 26))); P.pts.forEach((p, i) => { if (i % every === 0) svg.append(T(pl.x(i), pl.bottom + 17, p.ep, { 'text-anchor': 'middle', fill: '#8b93b8', 'font-size': 10.5 })); }); }
++      return svg;
++    } },
++
++  { id: 'ticker', group: 'stylish', name: 'Ticker candles', blurb: 'Stock-chart candles: each body runs from the PREVIOUS episode\'s score to this one (green = it went up, red = it fell), plus a 5-episode moving average like a trader\'s SMA.', height: 310, compact: true,
++    make(K) {
++      const { P } = K, svg = K.svg(), pl = K.plot();
++      svg.append(K.axes(pl, { gridOp: 0.35, dash: '2 5' }), K.dividers(pl));
++      const bw = Math.max(1.5, pl.step * 0.62);
++      P.pts.forEach((p, i) => {
++        const x = pl.x(i), prev = i && P.pts[i - 1].k === p.k ? P.pts[i - 1].s : p.s, up = p.s >= prev, y0 = pl.y(Math.max(prev, p.s)), y1 = pl.y(Math.min(prev, p.s)), col = up ? K.c.good : K.c.bad;
++        svg.append(K.bind(S('rect', { x: r2(x - bw / 2), y: r2(y0), width: r2(bw), height: r2(Math.max(2, y1 - y0)), rx: 1.5, fill: up ? col : 'none', stroke: p.nine && !K.compact ? K.c.warn : col, 'stroke-width': p.nine && !K.compact ? 2.2 : 1.6 }), p, [prev === p.s ? 'flat vs previous' : `${up ? '▲' : '▼'} from ${fmt(prev, 2)}`]));
++        const f = K.flag(x, y0 - 9, p, 6); if (f) svg.append(f);
++      });
++      const sma = rolling(P.pts.map(p => p.s), 5).map((v, i) => ({ x: pl.x(i), y: pl.y(v) }));
++      svg.append(S('path', { d: monotone(sma), fill: 'none', stroke: K.c.accent2, 'stroke-width': 1.8, 'stroke-dasharray': K.compact ? null : '1 0', 'pointer-events': 'none' }));
++      if (!K.compact) svg.append(K.legend([[K.c.good, 'up vs previous'], [K.c.bad, 'down'], [K.c.accent2, '5-episode moving average', 'line']], pl.l + 6, pl.t + 4));
++      return svg;
++    } },
++];
+diff --git a/web/js/main.js b/web/js/main.js
+index 9a587a4..209b8d2 100644
+--- a/web/js/main.js
++++ b/web/js/main.js
+@@ -5,7 +5,7 @@ import { dashboard, library } from './views/dashboard.js';
+ import { showView } from './views/show.js';
+ import { calibrate } from './views/calibrate.js';
+ 
+-const NAV = [['#/', '▦', 'Dashboard'], ['#/library', '☰', 'Library'], ['#/calibrate', '⚖', 'Calibrate'], ['#/new', '✎', 'New review'], ['#/tools', '🛠', 'Tools'], ['#/settings', '⚙', 'Settings']];
++const NAV = [['#/', '▦', 'Dashboard'], ['#/library', '☰', 'Library'], ['#/calibrate', '⚖', 'Calibrate'], ['#/styles', '🎨', 'Graph styles'], ['#/new', '✎', 'New review'], ['#/tools', '🛠', 'Tools'], ['#/settings', '⚙', 'Settings']];
+ let views = {};
+ async function lazy(name) { return (views[name] ||= await import(`./views/${name}.js`)); }
+ 
+@@ -22,6 +22,7 @@ async function route() {
+     else if (path === '#/library') await library(root);
+     else if (path.startsWith('#/show/')) await showView(root, decodeURIComponent(path.slice(7)));
+     else if (path === '#/calibrate') await calibrate(root, params);
++    else if (path === '#/styles') await (await lazy('styles')).styles(root, params);
+     else if (path === '#/new') (await lazy('wizard')).wizard(root);
+     else if (path === '#/tools') (await lazy('tools')).tools(root, params);
+     else if (path === '#/settings') (await lazy('settings')).settings(root);
+diff --git a/web/js/views/common.js b/web/js/views/common.js
+index c4984e7..2341cdc 100644
+--- a/web/js/views/common.js
++++ b/web/js/views/common.js
+@@ -1,4 +1,5 @@
+ import { h, scoreColor, scorePill, fmt } from '../ui.js';
++import { getSparkStyle, sparkGraph } from '../epgraphs/index.js';
+ import { CATEGORIES } from '../charts.js';
+ 
+ const NS = 'http://www.w3.org/2000/svg';
+@@ -147,7 +148,7 @@ export function showCard(s) {
+       s.dropped ? h('span', { class: 'pill dropped' }, 'dropped') : null,
+       h('span', { class: 'badge' }, `${s.episodes ?? '?'} eps`)),
+     h('div', { class: 'ttl' }, s.title),
+-    spark(s.installment_scores || (s.spark && s.spark.length ? [s.spark] : [])),
++    (() => { const inst = s.installment_scores || (s.spark && s.spark.length ? [s.spark] : []), st = getSparkStyle(); return st === 'classic' ? spark(inst) : sparkGraph(st, inst); })(),
+     h('div', { class: 'row', style: { alignItems: 'center', gap: '10px', flexWrap: 'nowrap' } },
+       h('div', { class: 'biasblock' }, h('span', { class: 'small muted' }, 'Bias'), biasEl),
+       h('div', { class: 'grow', style: { display: 'flex', justifyContent: 'center' } }, rose(s.categories, s.rating)),
+diff --git a/web/js/views/show.js b/web/js/views/show.js
+index 2768465..193a12d 100644
+--- a/web/js/views/show.js
++++ b/web/js/views/show.js
+@@ -3,6 +3,7 @@ import { get, post } from '../api.js';
+ import { chartBox, episodeChart, overlayEpisodeChart, radarChart, musicChart, destroyCharts, pal, CATEGORIES, mvpPie, nameColors } from '../charts.js';
+ import { card, collapsible, bingeMeter, loading } from './common.js';
+ import { gradeRank, gradeColor, gradeStyle, tagToInstallment } from '../grades.js';
++import { episodeView } from '../epgraphs/index.js';
+ 
+ export async function showView(root, name) {
+   root.append(loading());
+@@ -85,7 +86,7 @@ export async function showView(root, name) {
+         h('div', { class: 'overlay-side' }, cur.map((i, k) => h('div', { class: 'overlay-item' },
+           h('span', { class: 'dot', style: { background: pal(k) } }),
+           h('div', {}, h('b', {}, i.installment), h('div', { class: 'small muted' }, `Avg ${fmt(i.avg)} · Official ${fmt(i.score)}`))))))
+-      : chartBox(() => episodeChart(items, { hideScenes, onPoint: openEpisode }), 'tall');
++      : episodeView(items, { hideScenes, onPoint: openEpisode });
+     const hideChk = h('input', { type: 'checkbox', checked: hideScenes, onChange: () => { hideScenes = hideChk.checked; draw(); } });
+     const overChk = h('input', { type: 'checkbox', checked: useOverlay, disabled: sel !== 'all' || insts.length < 2, onChange: () => { overlayMode = overChk.checked; draw(); } });
+     const controls = h('div', { class: 'row between mb', style: { gap: '12px' } },
+@@ -261,7 +262,7 @@ function categoriesCard(a, cats, { sel, insts, all, catOverlays }) {
+ }
+ 
+ /** Episode scores of one installment, split into arc segments (for the arc graph). */
+-function installArcItems(inst) {
++export function installArcItems(inst) {
+   const arcs = inst.arcs.arcs, total = inst.scores.length;
+   if (!total) return [];
+   const mk = (sc, official, arcAvg) => {
+@@ -336,7 +337,7 @@ function arcsCard(cur, arcRows, avgArcs, allInsts) {
+   });
+   const graph = graphItems.length
+     ? h('div', { class: 'mt' }, h('h3', {}, 'Episode ratings by arc', h('span', { class: 'small muted', style: { textTransform: 'none', fontWeight: 400, marginLeft: '8px' } }, 'each arc is a new segment · Episode AVG band and Official AVG line as usual' + (cur.length > 1 ? ' · installment starts marked' : ''))),
+-      chartBox(() => episodeChart(graphItems, { continuousX: true, seasonStarts }), 'tall'))
++      episodeView(graphItems, { continuousX: true, seasonStarts }))
+     : null;
+ 
+   const parts = [];
+diff --git a/web/js/views/styles.js b/web/js/views/styles.js
+new file mode 100644
+index 0000000..983fc85
+--- /dev/null
++++ b/web/js/views/styles.js
+@@ -0,0 +1,91 @@
++// "Graph styles": every episode-graph style side by side, on YOUR data. Pick one for the Show/Arcs pages and one for the Library.
++import { h, clear, fmt } from '../ui.js';
++import { get } from '../api.js';
++import { card, loading, spark } from './common.js';
++import { installArcItems } from './show.js';
++import { gradeRank, tagToInstallment } from '../grades.js';
++import { GROUPS, STYLES, SPARK_STYLES, episodeGraph, sparkGraph, getEpisodeStyle, setEpisodeStyle, getSparkStyle, setSparkStyle } from '../epgraphs/index.js';
++
++/** same item shape the Show page builds */
++function buildItems(a, sel) {
++  const avg = a.average || {}, insts = a.installments; let cum = 0; insts.forEach(i => { i.globalStart = cum; cum += i.episodes || 0; });
++  const gradeMap = {};
++  (avg.scenes || []).forEach(sc => { const nm = tagToInstallment(sc.tag); if (!nm || !sc.grade || gradeRank(sc.grade) < 0) return;
++    const m = (gradeMap[nm] ||= {}); if (!m[sc.ep] || gradeRank(sc.grade) > gradeRank(m[sc.ep])) m[sc.ep] = sc.grade.toUpperCase(); });
++  const cur = sel === 'all' ? insts : [insts[sel]];
++  return { cur, items: cur.map(i => ({ name: i.installment, scores: i.scores, official: i.score, avg: i.avg, deviation: i.deviation, globalStart: i.globalStart,
++    scenes: i.scenes.map(s => s.ep), sceneGrades: gradeMap[i.installment] || {}, reviews: i.review_episodes, nine: i.nine_plus })) };
++}
++
++export async function styles(root, params) {
++  root.append(loading());
++  const shows = await get('shows');
++  clear(root);
++  const withEps = shows.filter(s => (s.installment_scores || []).some(a => a.length));
++  let showName = params.get('show') || (withEps.find(s => s.n_installments > 1 && s.episodes >= 24) || withEps[0] || shows[0] || {}).name;
++  let sel = 'all', mode = 'episodes', group = 'all', detail = null, curInsts = [];
++
++  const clicked = h('div', { class: 'sg-clicked muted' }, 'Click any dot, bar or tile in a graph below – this panel shows what the Show page would open (it scrolls to that episode\'s review).');
++  const onPoint = (k, ep) => {
++    const inst = curInsts[k]; if (!inst) return;
++    const rv = inst.review_episodes?.[ep];
++    clear(clicked).append(h('div', {}, h('b', {}, `${inst.installment} · Episode ${ep}`), ` — score ${fmt(inst.scores[ep - 1])}`, inst.nine_plus.includes(ep) ? '  ★ 9+' : ''),
++      h('div', { class: 'small muted', style: { marginTop: '4px', maxWidth: '900px' } }, rv ? rv : 'No review text stored for this episode.'));
++  };
++
++  const showSel = h('select', { style: { width: 'auto', maxWidth: '280px' }, onChange: () => { showName = showSel.value; sel = 'all'; load(); } },
++    withEps.map(s => h('option', { value: s.name, selected: s.name === showName }, `${s.title} (${s.episodes} eps)`)));
++  const instSel = h('select', { style: { width: 'auto' }, onChange: () => { sel = instSel.value === 'all' ? 'all' : +instSel.value; drawBig(); } });
++  const modeSel = h('select', { style: { width: 'auto' }, onChange: () => { mode = modeSel.value; drawBig(); } },
++    [['episodes', 'Show-page graph (episodes, clickable)'], ['arcs', 'Arcs-card graph (one segment per arc)']].map(([v, l]) => h('option', { value: v }, l)));
++  const tabs = h('div', { class: 'tabs', style: { margin: 0 } });
++  const drawTabs = () => clear(tabs).append(...[['all', 'All styles'], ...GROUPS].map(([v, l]) => h('button', { class: 'tab' + (group === v ? ' on' : ''), onClick: () => { group = v; drawTabs(); drawBig(); } }, l)));
++
++  const grid = h('div', { class: 'grid g2' });
++  const sparkHost = h('div', {});
++  const stamp = () => { root.querySelectorAll('[data-use]').forEach(b => { const on = b.dataset.use === getEpisodeStyle(); b.classList.toggle('on', on); b.textContent = on ? '✓ in use on Show & Arcs' : 'Use on Show & Arcs'; });
++    root.querySelectorAll('[data-usesmall]').forEach(b => { const on = b.dataset.usesmall === getSparkStyle(); b.classList.toggle('on', on); b.textContent = on ? '✓ in use in Library' : 'Use in Library'; }); };
++
++  async function load() {
++    detail = await get('show', { name: showName });
++    clear(instSel).append(h('option', { value: 'all' }, 'All installments'), ...detail.installments.map((i, k) => h('option', { value: k }, i.installment)));
++    drawBig(); drawSparks();
++  }
++  function drawBig() {
++    if (!detail) return;
++    const { cur, items } = buildItems(detail, sel); curInsts = cur;
++    const data = mode === 'arcs' ? (() => { const out = [], starts = []; let n = 0; cur.forEach((inst, k) => { const its = installArcItems(inst); if (k > 0) starts.push({ at: n, name: inst.installment }); out.push(...its); n += its.reduce((s, it) => s + it.scores.length, 0); }); return { items: out, opts: { continuousX: true, seasonStarts: starts } }; })()
++      : { items, opts: { onPoint } };
++    clear(grid);
++    STYLES.filter(s => group === 'all' || s.group === group || (group !== 'all' && s.classic && false)).forEach(st => {
++      grid.append(h('div', { class: 'card sg-card' + (st.wide ? ' wide' : '') },
++        h('div', { class: 'sg-head' }, h('b', {}, st.name), st.group !== 'classic' ? h('span', { class: 'sg-tag ' + st.group }, GROUPS.find(g => g[0] === st.group)?.[1] || st.group) : h('span', { class: 'sg-tag' }, 'current'),
++          h('button', { class: 'small ghost sg-use', 'data-use': st.id, onClick: () => { setEpisodeStyle(st.id); stamp(); } }, 'Use on Show & Arcs')),
++        h('p', { class: 'sg-blurb' }, st.blurb),
++        episodeGraph(st.id, data.items, data.opts)));
++    });
++    stamp();
++  }
++  function drawSparks() {
++    // four sample shows: the chosen one, the longest, the best rated, the lowest rated
++    const pool = withEps.filter(s => s.rating != null && s.episodes >= 10);
++    const longest = [...withEps].sort((a, b) => b.episodes - a.episodes)[0], best = [...pool].sort((a, b) => b.rating - a.rating)[0], worst = [...pool].sort((a, b) => a.rating - b.rating)[0];
++    const chosen = withEps.find(s => s.name === showName);
++    const samples = [...new Map([chosen, longest, best, worst].filter(Boolean).map(s => [s.name, s])).values()].slice(0, 4);
++    clear(sparkHost).append(h('div', { class: 'sg-sparkrow', style: { borderTop: 'none' } }, h('span', {}), ...samples.map(s => h('div', { class: 'small muted' }, `${s.title} · ${s.episodes} eps`))),
++      ...SPARK_STYLES.map(st => h('div', { class: 'sg-sparkrow' },
++        h('div', { class: 'nm' }, h('span', {}, st.name), h('button', { class: 'small ghost', style: { width: 'fit-content' }, 'data-usesmall': st.id, onClick: () => { setSparkStyle(st.id); stamp(); } }, 'Use in Library')),
++        ...samples.map(s => { const inst = s.installment_scores || (s.spark && s.spark.length ? [s.spark] : []);
++          return st.classic ? spark(inst) : sparkGraph(st.id, inst, { height: st.compactH || 40 }); }))));
++    stamp();
++  }
++
++  root.append(h('div', { class: 'page fade' },
++    h('h1', {}, 'Graph styles'),
++    h('p', { class: 'sub' }, `${STYLES.length - 1} new ways (plus your classic one) to draw episode scores, all on your own data. Every style keeps the same behaviour as the classic graph: hover for score + review text, click to open the episode, ✦ favourite scenes and ringed 9+ episodes. Nothing changes in the app until you press a "Use" button.`),
++    h('div', { class: 'sg-top' }, h('label', { class: 'small muted' }, 'Show ', showSel), h('label', { class: 'small muted' }, 'Installment ', instSel), h('label', { class: 'small muted' }, 'Graph ', modeSel), tabs,
++      h('button', { class: 'small ghost', onClick: () => { setEpisodeStyle('classic'); setSparkStyle('classic'); stamp(); } }, 'Reset both to Classic')),
++    clicked, h('div', { class: 'mt' }, grid),
++    h('div', { class: 'mt' }, card('Library thumbnails', 'the small graph on every Library card · four sample shows per style · only styles that stay readable when tiny', sparkHost))));
++  drawTabs(); await load();
++}

@@ -185,3 +185,25 @@ mark.hl{background:color-mix(in srgb,var(--warn) 45%,transparent);color:inherit;
 @keyframes dp-twinkle{0%,100%{opacity:.86}50%{opacity:1}}
 .dp-moon{animation:dp-orbit linear infinite;transform-box:view-box}
 @keyframes dp-orbit{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+
+/* ---- episode graph styles (web/js/epgraphs) */
+.epg{position:relative;width:100%}.epg svg{display:block;max-width:100%}
+.epg-tip{position:absolute;z-index:6;pointer-events:none;background:var(--surface3);border:1px solid var(--border);border-radius:10px;padding:8px 11px;box-shadow:var(--shadow);font-size:12.5px;max-width:320px;line-height:1.4}
+.epg-tt{font-weight:700;margin-bottom:2px}.epg-tl{color:var(--text)}.epg-tb{color:var(--muted);font-size:11.5px;line-height:1.35;margin-top:1px}
+.epg-empty{padding:12px 4px;color:var(--muted);font-size:12.5px}
+.sg-top{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-bottom:14px}
+.sg-clicked{border:1px dashed var(--border);border-radius:var(--radius);padding:10px 14px;background:var(--surface2);min-height:58px;font-size:13px}
+.sg-card{display:flex;flex-direction:column;gap:6px}.sg-card.wide{grid-column:1/-1}
+.sg-card .sg-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.sg-card .sg-head b{font-size:15px}
+.sg-tag{font-size:10.5px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;padding:2px 8px;border-radius:999px;border:1px solid var(--border);color:var(--muted)}
+.sg-tag.minimal{color:var(--good)}.sg-tag.stylish{color:var(--accent2)}.sg-tag.niche{color:var(--cyan)}
+.sg-use{margin-left:auto}.sg-use.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.sg-blurb{color:var(--muted);font-size:12.8px;margin:0 0 4px}
+.sg-sparkrow{display:grid;grid-template-columns:200px repeat(4,minmax(0,1fr));gap:10px 14px;align-items:center;padding:8px 0;border-top:1px solid var(--border)}
+.sg-sparkrow .nm{display:flex;flex-direction:column;gap:4px;font-weight:600}
+@media (max-width:900px){.sg-sparkrow{grid-template-columns:1fr 1fr}}
+
+@keyframes epg-draw{to{stroke-dashoffset:0}}
+.epg-draw{stroke-dasharray:1;stroke-dashoffset:1;animation:epg-draw 2.8s linear forwards}
+@keyframes epg-fade{from{opacity:0}to{opacity:1}}
+.epg-fadein{opacity:0;animation:epg-fade .5s ease 2.6s forwards}
