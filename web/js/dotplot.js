@@ -38,8 +38,23 @@ export class DotPlot {
     this.raf = requestAnimationFrame(step);
   }
   render() {
-    const W = this.el.clientWidth || 800, H = this.H, { l, r, t, b } = this.m, d = this.cur;
-    const left = l, right = W - r, top = t, bottom = H - b;
+    const W = this.el.clientWidth || 800, { l, r, t, b } = this.m, d = this.cur;
+    let H = this.H;
+    const left = l, right = W - r, top = t;
+    if (this.mode === 'line' && this.pts.some(p => p.tier)) {
+      // upright columns: each ball takes the lowest free spot above its x; bigger ones stay above smaller ones
+      const placed = []; let top2 = 0;
+      [...this.pts].sort((a, z) => a.tier - z.tier || a.x - z.x).forEach(p => {
+        const x = left + (p.x - d.x0) / (d.x1 - d.x0) * (right - left);
+        if (x < left - 12 || x > right + 12) return;
+        const col = placed.filter(q => Math.abs(q.x - x) < q.r + p.r + 1.5).sort((a, z) => a.y - z.y);
+        let y = Math.max(p.r, ...col.filter(q => q.tier < p.tier).map(q => q.y + q.r + p.r + 2));
+        col.forEach(q => { if (Math.abs(q.y - y) < q.r + p.r + 2) y = q.y + q.r + p.r + 2; });
+        p.rise = y; top2 = Math.max(top2, y + p.r); placed.push({ x, y, r: p.r, tier: p.tier });
+      });
+      H = Math.max(H, top2 + t + b + 8);
+    }
+    const bottom = H - b;
     const sx = (v) => left + (v - d.x0) / (d.x1 - d.x0) * (right - left), sy = (v) => bottom - (v - d.y0) / (d.y1 - d.y0) * (bottom - top);
     const muted = css('--muted'), border = css('--border'), text = css('--text');
     const svg = this.svg; svg.replaceChildren(); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('height', H);
@@ -71,7 +86,7 @@ export class DotPlot {
     if (this.mode === 'line') {
       const placed = [];
       [...pts].sort((a, b) => (b.prio || 0) - (a.prio || 0) || a.x - b.x).forEach(p => {
-        p.px = sx(p.x); let lvl = 0;
+        p.px = sx(p.x); if (p.rise) { p.py = bottom - 4 - p.rise; return; } let lvl = 0;
         while (placed.some(q => q.lvl === lvl && Math.abs(q.px - p.px) < q.r + p.r + 1.5)) lvl++;
         p.lvl = lvl; p.py = bottom - 9 - lvl * 16; placed.push(p); });
     } else pts.forEach(p => { p.px = sx(p.x); p.py = sy(p.y); });

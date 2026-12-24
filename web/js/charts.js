@@ -203,7 +203,7 @@ export function overlayEpisodeChart(items, { hideScenes = false, onPoint } = {})
   };
 }
 
-export const CAT_SHORT = { 'Main': 'Main', 'Story / Plot': 'Story', 'Non-Plot': 'Non-Plot', 'Humor': 'Humor', 'Fan-service Toleration': 'Fan-service', 'Dialogue': 'Dialogue', 'World-building': 'World', 'Characters': 'Characters', 'Visuals': 'Visuals', 'Sound': 'Sound', 'Enjoyment': 'Enjoyment' };
+export const CAT_SHORT = { 'Story / Plot': 'Story', 'Non-plot': 'Non-plot', 'Dialogue': 'Dialogue', 'World-building': 'World', 'Characters': 'Characters', 'Humor': 'Humor', 'Fan-service Toleration': 'Fan-service', 'Visuals': 'Visuals', 'Sound': 'Sound', 'Enjoyment': 'Enjoyment', 'Main': 'Main' };
 export const CATEGORIES = Object.keys(CAT_SHORT);
 const PALETTE = ['#7c9cff', '#ff8fb1', '#4ade80', '#fbbf24', '#67e8f9', '#c084fc', '#fb923c', '#a3e635'];
 export const pal = (i) => PALETTE[i % PALETTE.length];

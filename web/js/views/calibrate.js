@@ -1,6 +1,7 @@
 import { h, clear, fmt, scorePill, scoreColor, enterNext, field } from '../ui.js';
 import { get } from '../api.js';
-import { chartBox, radarChart, CATEGORIES, pal, destroyCharts } from '../charts.js';
+import { chartBox, CATEGORIES, pal, destroyCharts } from '../charts.js';
+import { fluidRadar, breakdown } from '../radar.js';
 import { closePanel } from '../components.js';
 import { DotPlot } from '../dotplot.js';
 import { card, loading } from './common.js';
@@ -22,6 +23,8 @@ export async function calibrate(root, params) {
 const TONE = { higher: '#4ade80', lower: '#f87171', near: '#fbbf24' };
 async function ladderTab(body) {
   const rows = await get('ratings');
+  const count = {}; rows.forEach(r => { if (!r.overall) count[r.show] = (count[r.show] || 0) + 1; });
+  rows.forEach(r => { r.n_installments = Math.max(1, count[r.show] || 0); });   // the Average row is not a season
   const score = h('input', { type: 'number', step: '0.05', min: 0, max: 10, placeholder: 'type a score…', style: { fontSize: '22px', fontWeight: 700, width: '190px' } });
   const thr = h('input', { type: 'range', min: 0.25, max: 2.5, step: 0.25, value: 1 }), thrLabel = h('b', {}, '1');
   const inst = h('input', { type: 'checkbox', checked: true });
@@ -43,14 +46,11 @@ async function ladderTab(body) {
   // every dot is the same size, except series averages: a one-season show's average grows 1.5x (so it
   // stands out from the single installments), and the average of a 3+ season show has its diameter
   // tripled with the season count (one season = 1.5x, three seasons = 3x the old 3-season size, …)
-  const dotR = (r) => !r.overall ? 4.5
-    : r.n_installments === 1 ? 4.5 * 1.5
-    : r.n_installments === 2 ? 4.5
-    : (4.5 + Math.min(r.n_installments - 2, 5) * 0.9) * 3;
+  const dotR = (r) => r.overall ? 4.5 + 1.5 * (r.n_installments - 1) : 4.5;
   const build = (t, th) => rows.filter(rowVisible).filter(r => !hidden.has(keyOf(r))).map(r => {
     const diff = t == null ? null : r.score - t, within = t == null || Math.abs(diff) <= th;
     const tone = diff == null ? null : Math.abs(diff) < 0.5 ? 'near' : diff <= -0.5 ? 'lower' : 'higher';
-    return { x: r.score, r: dotR(r), fill: tone ? TONE[tone] : scoreColor(r.score), opacity: within ? 1 : 0.22, prio: r.overall ? 2 : 1, bold: r.overall,
+    return { x: r.score, r: dotR(r), tier: r.overall ? r.n_installments : 1, fill: tone ? TONE[tone] : scoreColor(r.score), opacity: within ? 1 : 0.22, prio: r.overall ? 2 : 1, bold: r.overall,
       z: r.overall ? 2 : 1, label: within ? (r.overall ? r.title : `${r.title} · ${r.installment}`) : null, title: `${r.show} — ${r.installment}: ${r.score} — click the name to hide it`, data: r };
   });
   const update = () => {
@@ -65,14 +65,13 @@ async function ladderTab(body) {
     unhideBtn.textContent = hidden.size ? `Unhide all (${hidden.size})` : 'Unhide all';
     status.textContent = target == null ? (only.checked
       ? `${rows.filter(rowVisible).length} dots — seasons of multi-season shows and averages of one-season shows. Type a score and the graph zooms in on it.`
-      : `${new Set(rows.map(r => r.show)).size} shows — all dots the same size, except one-season averages (1.5x) and averages of 3+ season shows (their diameter triples with the season count). Type a score and the graph zooms in on it.`) + (hidden.size ? ` ${hidden.size} title${hidden.size === 1 ? '' : 's'} hidden.` : '') : (hidden.size ? `${hidden.size} title${hidden.size === 1 ? '' : 's'} hidden — Unhide all or click one in the Nearby list.` : '');
+      : `${new Set(rows.map(r => r.show)).size} shows — multi-season averages are bigger and sit above the rest. Type a score and the graph zooms in on it.`) + (hidden.size ? ` ${hidden.size} title${hidden.size === 1 ? '' : 's'} hidden.` : '') : (hidden.size ? `${hidden.size} title${hidden.size === 1 ? '' : 's'} hidden — Unhide all or click one in the Nearby list.` : '');
   };
   score.addEventListener('input', update); thr.addEventListener('input', update); inst.addEventListener('change', update); only.addEventListener('change', update);
   score.addEventListener('keydown', (e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); score.value = ((parseFloat(score.value) || 7.5) + (e.key === 'ArrowUp' ? 0.05 : -0.05)).toFixed(2); update(); } });
   const legend = h('div', { class: 'legend' },
     h('span', {}, h('i', { class: 'tagdot', style: { background: scoreColor(5), borderRadius: '50%', width: '9px', height: '9px' } }), 'every rating · single installments'),
-    h('span', {}, h('i', { class: 'tagdot', style: { background: scoreColor(5), borderRadius: '50%', width: '13.5px', height: '13.5px' } }), 'one-season average (1.5×)'),
-    h('span', {}, h('i', { class: 'tagdot', style: { background: scoreColor(5), borderRadius: '50%', width: '26px', height: '26px' } }), '3+ season average (diameter ×3, grows with seasons)'),
+    h('span', {}, h('i', { class: 'tagdot', style: { background: scoreColor(5), borderRadius: '50%', width: '13.5px', height: '13.5px' } }), 'multi-season average (grows with seasons, stacked on top)'),
     h('span', { class: 'tone-higher' }, '● higher than yours'), h('span', { class: 'tone-near' }, '● near'), h('span', { class: 'tone-lower' }, '● lower'),
     h('span', { class: 'muted' }, 'click a name in the graph to hide that title'));
   body.append(card('Where does this score sit?', '↑/↓ nudges the score', h('div', { class: 'row mb', style: { gap: '24px', alignItems: 'flex-end' } }, field('Score', score), field('Range ±', h('div', { class: 'row' }, thr, thrLabel)),
@@ -120,16 +119,29 @@ function compareTab(body, shows) {
       const cats = e.data.average?.categories || {}; const names = new Set(chosen(e).map(i => i.installment));
       const secs = Object.entries(cats).filter(([lab]) => isAll(e) || names.has(lab)).map(([, v]) => v);
       const vals = {}; CATEGORIES.forEach(c => { const v = secs.map(x => x[c]?.score).filter(x => x != null); if (v.length) vals[c] = +(v.reduce((a, b) => a + b, 0) / v.length).toFixed(2); });
-      if (Object.keys(vals).length) radarSets.push({ label: label(e), values: vals, color: color(e) }); else noCats.push(label(e));
+      if (Object.keys(vals).length) {
+        const texts = {};
+        CATEGORIES.forEach(c => {
+          const t = Object.entries(cats).filter(([lab, v]) => (isAll(e) || names.has(lab)) && v[c]?.text).map(([lab, v]) => `${lab}: ${v[c].text}`);
+          if (t.length) texts[c] = t.join('\n\n');
+        });
+        radarSets.push({ label: label(e), values: vals, color: color(e), texts });
+      } else noCats.push(label(e));
     });
-    out.append(h('div', { class: 'grid g2' },
-      card('Episode curves', 'x = how far through the selected episodes', chartBox(() => ({
-        type: 'line', data: { datasets: curves.map((c) => ({ label: label(c.e), data: c.scores.map((s, k) => ({ x: +(((k + 1) / c.scores.length) * 100).toFixed(1), y: s })), borderColor: color(c.e), backgroundColor: color(c.e), tension: 0.3, pointRadius: 2.5, borderWidth: 2 })) },
-        options: { parsing: false, layout: { padding: { right: 10, top: 8 } }, scales: { x: { type: 'linear', min: 0, max: 100, title: { display: true, text: '% of runtime' } }, y: { min: yMin, max: 10.5, ticks: { callback: v => v > 10 ? '' : v } } }, plugins: { legend: { position: 'bottom' } }, interaction: { mode: 'nearest', intersect: false } } }), 'tall')),
-      card('Category profile', 'Average review, only the picked seasons', radarSets.length
-        ? [chartBox(() => radarChart(CATEGORIES, radarSets), 'tall'), noCats.length ? h('p', { class: 'small muted' }, 'No category scores stored for: ' + noCats.join(', ')) : null]
-        : h('div', { class: 'empty' }, 'None of the picked seasons has category scores (Main / Story / …) stored.'))));
-    out.append(h('div', { class: 'card mt scroll-x' }, h('table', { class: 't' }, h('tr', {}, ['Show / seasons', 'Score', 'Episodes', 'Mean ep.', 'σ', '9+', '10s', 'Music', 'Days', 'Pace'].map(t => h('th', {}, t))),
+    const rows = h('div', { class: 'col', style: { minWidth: '0' } });
+    const radar = radarSets.length ? fluidRadar(radarSets, { onToggle: () => renderRows() }) : null;
+    // the first show still visible is the baseline; the others are compared against it
+    function renderRows() {
+      const [first, ...rest] = radarSets.filter(s => !radar.isHidden(s.label));
+      clear(rows).append(h('h3', {}, '11-category critique breakdown'));
+      if (!first) { rows.append(h('div', { class: 'muted' }, 'Everything is hidden. Click a name under the radar to bring it back.')); return; }
+      const primary = {};
+      Object.entries(first.values).forEach(([c, score]) => { primary[c] = { score, text: first.texts[c] && `${first.label}\n${first.texts[c]}` }; });
+      rows.append(h('p', { class: 'small muted' }, rest.length ? `Thick bars: ${first.label}. Thin lines: the other picks.` : first.label),
+        breakdown(primary, rest.map(s => ({ name: s.label, color: s.color, scores: s.values, texts: s.texts }))));
+    }
+    if (radar) renderRows();
+    out.append(h('div', { class: 'card scroll-x' }, h('table', { class: 't' }, h('tr', {}, ['Show / seasons', 'Score', 'Episodes', 'Mean ep.', 'σ', '9+', '10s', 'Music', 'Days', 'Pace'].map(t => h('th', {}, t))),
       entries.map((e) => {
         const ins = chosen(e), sc = ins.flatMap(i => i.scores), n = sc.length, eps = ins.reduce((a, i) => a + (i.episodes || 0), 0);
         const m = sc.reduce((a, b) => a + b, 0) / (n || 1), sd = Math.sqrt(sc.reduce((a, b) => a + (b - m) ** 2, 0) / (n || 1));
@@ -141,6 +153,15 @@ function compareTab(body, shows) {
           h('td', {}, `${ins.reduce((a, i) => a + i.nine_plus.length, 0)} (${fmt(ins.reduce((a, i) => a + i.nine_plus.length, 0) / (eps || 1) * 100, 0)}%)`), h('td', {}, ins.reduce((a, i) => a + i.tens.length, 0)),
           h('td', {}, tr.length ? `${tr.length} tracks · mean ${fmt(tr.reduce((a, t) => a + t.rating, 0) / tr.length)}` : '–'), h('td', {}, dsum ?? '–'), h('td', {}, dsum ? `${fmt(eps / dsum)} eps/day` : '–'));
       }))));
+    out.append(
+      h('div', { class: 'mt' }, card('Episode curves', 'x = how far through the selected episodes', chartBox(() => ({
+        type: 'line', data: { datasets: curves.map((c) => ({ label: label(c.e), data: c.scores.map((s, k) => ({ x: +(((k + 1) / c.scores.length) * 100).toFixed(1), y: s })), borderColor: color(c.e), backgroundColor: color(c.e), tension: 0.3, pointRadius: 2.5, borderWidth: 2 })) },
+        options: { parsing: false, layout: { padding: { right: 10, top: 8 } }, scales: { x: { type: 'linear', min: 0, max: 100, title: { display: true, text: '% of runtime' } }, y: { min: yMin, max: 10.5, ticks: { callback: v => v > 10 ? '' : v } } }, plugins: { legend: { position: 'bottom' } }, interaction: { mode: 'nearest', intersect: false } } }), 'tall'))));
+    const profile =
+      card('Category profile', 'Average review, only the picked seasons', radarSets.length
+        ? h('div', { class: 'grid g2' }, h('div', { style: { minWidth: '0' } }, radar.node, noCats.length ? h('p', { class: 'small muted' }, 'No category scores stored for: ' + noCats.join(', ')) : null), rows)
+        : h('div', { class: 'empty' }, 'None of the picked seasons has category scores (Main / Story / …) stored.'));
+    profile.classList.add('mt'); out.append(profile);
   }
   body.append(card('Compare shows', 'any show, any seasons', h('div', { class: 'row' }, h('div', { class: 'grow' }, q, dl), h('button', { onClick: add }, 'Add')), h('div', { class: 'mt' }, list)), out);
   render(); q.focus();

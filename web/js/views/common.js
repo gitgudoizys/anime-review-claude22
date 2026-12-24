@@ -188,7 +188,7 @@ export function bingeMeter(perDay, caption, { compact = false } = {}) {
     h('div', { class: 'seg' }, BINGE.map((_, k) => h('i', { style: { background: `hsl(${200 - k * 33} 75% 55%)`, opacity: k === i ? 1 : 0.45 } })),
       h('span', { class: 'mark', style: { left: pos + '%' } })));
   return h('div', { class: 'binge', title: `${perDay} episodes per day` },
-    h('div', { class: 'seg' }, BINGE.map((_, k) => h('i', { style: { background: `hsl(${200 - k * 33} 75% 55%)`, opacity: k === i ? 1 : 0.5 } })), h('span', { class: 'mark', style: { left: pos + '%' } })),
+    h('div', { class: 'seg' }, BINGE.map((_, k) => h('i', { style: { background: `hsl(${200 - k * 33} 75% 55%)`, opacity: k === i ? 1 : 0.5 } })), h('span', { class: 'mark-n', style: { left: Math.min(96, Math.max(4, pos)) + '%', color: 'var(--text)' } }, fmt(perDay)), h('span', { class: 'mark', style: { left: pos + '%' } })),
     h('div', { class: 'lbl' }, h('span', {}, 'barely'), h('span', {}, 'casual'), h('span', {}, 'devoured')),
-    h('div', { class: 'cap' }, h('b', { style: { color: 'var(--text)' } }, name), ` · ${fmt(perDay)} eps/day`, caption ? ' · ' + caption : ''));
+    h('div', { class: 'cap' }, h('b', { style: { color: 'var(--text)' } }, name)));
 }

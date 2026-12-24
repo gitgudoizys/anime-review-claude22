@@ -1,6 +1,8 @@
 import { h, clear, scoreColor, fmt } from '../ui.js';
 import { get } from '../api.js';
-import { chartBox, ratingHistChart, volatilityChart, CAT_SHORT, pal } from '../charts.js';
+import { watchConstellation } from '../constellation.js';
+import { markovCard } from '../markov.js';
+import { chartBox, ratingHistChart, CAT_SHORT, pal } from '../charts.js';
 import { statCard, card, showCard, loading, bingeLevel, BINGE_COLORS } from './common.js';
 
 const median = (a) => { const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
@@ -46,7 +48,7 @@ export async function dashboard(root) {
   const bias = chartBox(() => ({
     type: 'scatter',
     data: { datasets: [
-      { label: 'Installments', data: inst.map(i => ({ x: i.avg, y: i.official })), backgroundColor: inst.map(i => scoreColor(i.official)), pointRadius: 5.5, pointHoverRadius: 8.5, pointHitRadius: 12 },
+      { label: 'Installments', data: inst.map(i => ({ x: i.avg, y: i.official })), backgroundColor: inst.map(i => scoreColor(i.official)), clip: false, pointRadius: 5.5, pointHoverRadius: 8.5, pointHitRadius: 12 },
       { type: 'line', label: 'official = average', data: [{ x: 2, y: 2 }, { x: 10, y: 10 }], borderColor: '#888', borderDash: [5, 5], pointRadius: 0, borderWidth: 1 }] },
     options: { animation: { duration: 750 },
       interaction: { mode: 'nearest', intersect: true },
@@ -115,50 +117,50 @@ export async function dashboard(root) {
 
   // ---- episode distribution (bins round down, 0 -> 10)
   const dist = { step: 0.25, dropped: true };
-  const distHost = h('div', {}), distInfo = h('div', { class: 'small muted', style: { lineHeight: 1.6 } });
+  const distHost = h('div', {});
   const drawDist = () => {
     const vals = d.episode_scores.filter(([, dr]) => dist.dropped || !dr).map(([v]) => v);
-    const odd = vals.filter(v => Math.abs(v * 4 - Math.round(v * 4)) > 1e-9);
-    distInfo.textContent = `${vals.length} episodes · mean ${fmt(vals.reduce((a, b) => a + b, 0) / vals.length)} · median ${fmt(median(vals))} · ` +
-      `${vals.filter(v => v === 10).length} perfect 10s · ${vals.filter(v => v >= 9).length} at 9+ · lowest ${Math.min(...vals)}` +
-      (odd.length ? ` · ${odd.length} scores are not multiples of 0.25 (e.g. ${[...new Set(odd)].slice(0, 3).join(', ')}) and go to their nearest bar` : '');
-    distHost.firstChild?.chart?.destroy(); clear(distHost).append(chartBox(() => ratingHistChart(vals, dist.step), 'short'));
+    const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+    distHost.firstChild?.chart?.destroy(); clear(distHost).append(chartBox(() => {
+      const cfg = ratingHistChart(vals, dist.step), c = cfg.data.labels;
+      cfg.options.scales.x.ticks.padding = 9;
+      cfg.plugins = [...(cfg.plugins || []), { id: 'meanArrow', afterDraw: ({ ctx, chartArea, scales }) => {
+        const a = scales.x.getPixelForValue(0), x = a + (mean - c[0]) / (c[1] - c[0]) * (scales.x.getPixelForValue(1) - a), y = chartArea.bottom + 1;
+        ctx.save(); ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--text') || '#fff';
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 5, y + 8); ctx.lineTo(x + 5, y + 8); ctx.fill(); ctx.restore(); } }];
+      return cfg;
+    }, 'short'));
   };
   const stepSel = h('select', { style: { width: 'auto' }, onChange: () => { dist.step = +stepSel.value; drawDist(); } }, [['0.25', 'bars of 0.25'], ['0.5', 'bars of 0.5'], ['1', 'bars of 1']].map(([v, l]) => h('option', { value: v }, l)));
   const dropChk = h('input', { type: 'checkbox', checked: true, onChange: () => { dist.dropped = dropChk.checked; drawDist(); } });
 
   // ---- volatility
-  const vol = { sort: 'mean' };
-  const volHost = h('div', {});
-  const drawVol = () => {
-    const cfg = volatilityChart(d.shows, { sort: vol.sort, onOpen: open });
-    volHost.firstChild?.chart?.destroy(); clear(volHost).append(chartBox(() => cfg, 'vol'));
-    volHost.firstChild.style.height = Math.max(320, cfg._list.length * 24 + 80) + 'px';
-  };
-  const sortSel = h('select', { style: { width: 'auto' }, onChange: () => { vol.sort = sortSel.value; drawVol(); } },
-    [['mean', 'sort by mean ↓'], ['vol', 'sort by volatility ↓'], ['range', 'sort by range ↓'], ['min', 'sort by lowest episode ↓']].map(([v, l]) => h('option', { value: v }, l)));
-  const sds = d.shows.filter(s => s.vol).map(s => s.vol.sd);
 
   // ---- category spread
   const means = {}; d.categories.forEach(c => { (means[c.category] ||= []).push(c.score); });
   const catMean = Object.fromEntries(Object.entries(means).map(([k, v]) => [k, +(v.reduce((a, b) => a + b, 0) / v.length).toFixed(2)]));
-  const catSpread = chartBox(() => ({
-    type: 'bar',
-    data: { labels: d.categories_list.map(c => CAT_SHORT[c]), datasets: [
-      { label: 'Lowest', data: d.categories_list.map(c => Math.min(...(means[c] || [0]))), backgroundColor: pal(1) + 'cc', borderRadius: 3 },
-      { label: 'Mean', data: d.categories_list.map(c => catMean[c]), backgroundColor: pal(0) + 'cc', borderRadius: 3 },
-      { label: 'Highest', data: d.categories_list.map(c => Math.max(...(means[c] || [0]))), backgroundColor: pal(2) + 'cc', borderRadius: 3 }] },
-    options: { scales: { y: { min: 0, max: 10 }, x: { grid: { display: false } } }, plugins: { legend: { position: 'bottom' } } },
+  // ---- pace
+  // multi-season shows get one dot per season (no series average)
+  const seasonsOf = Object.fromEntries(await Promise.all(d.shows.filter(s => s.n_installments > 1)
+    .map(async s => [s.name, (await get('show', { name: s.name })).installments])));
+  const pace = d.shows.flatMap(s => {
+    const ins = seasonsOf[s.name];
+    if (ins) return ins.filter(i => i.history?.episodes_per_day != null && i.score != null)
+      .map(i => ({ name: s.name, title: `${s.title} · ${i.installment}`, x: i.history.episodes_per_day, y: i.score }));
+    return s.episodes_per_day != null && s.rating != null ? [{ name: s.name, title: s.title, x: s.episodes_per_day, y: s.rating }] : [];
+  });
+  const FLOOR = 0.4;                             // slower paces sit on the left edge so they don't squash the rest
+  const vols = d.shows.filter(s => s.vol).map(s => [+s.vol.sd.toFixed(2), s.title]).sort((a, b) => b[0] - a[0]);
+  const metronome = h('iframe', { src: '/static/metronome.html#' + encodeURIComponent(JSON.stringify(vols)), title: 'Volatility metronome', style: { width: '100%', height: '340px', border: '0', borderRadius: '12px' } });
+  const paceChart = chartBox(() => ({
+    type: 'scatter', data: { datasets: [{ data: pace.map(s => ({ x: s.y, y: Math.max(FLOOR, s.x) })), backgroundColor: pace.map(s => scoreColor(s.y)), pointRadius: 5, pointHoverRadius: 8 }] },
+    options: { scales: { x: { min: Math.max(0, Math.floor(Math.min(10, ...pace.map(s => s.y)))), max: 10, title: { display: true, text: 'Final rating' } }, y: { type: 'logarithmic', min: FLOOR, title: { display: true, text: 'Bingeability index (eps/day, log)' } } },
+      onClick: (_e, el) => el.length && open(pace[el[0].index].name),
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: i => `${pace[i.dataIndex].title}: ${fmt(pace[i.dataIndex].x)} eps/day → ${i.parsed.x}` } } } },
   }));
 
-  // ---- pace
-  const pace = d.shows.filter(s => s.episodes_per_day != null && s.rating != null);
-  const paceChart = chartBox(() => ({
-    type: 'scatter', data: { datasets: [{ data: pace.map(s => ({ x: s.episodes_per_day, y: s.rating })), backgroundColor: pace.map(s => scoreColor(s.rating)), pointRadius: 5, pointHoverRadius: 8 }] },
-    options: { scales: { x: { type: 'logarithmic', title: { display: true, text: 'Episodes per day (log)' } }, y: { min: 0, max: 10, title: { display: true, text: 'Final rating' } } },
-      onClick: (_e, el) => el.length && open(pace[el[0].index].name),
-      plugins: { legend: { display: false }, tooltip: { callbacks: { label: i => `${pace[i.dataIndex].title}: ${pace[i.dataIndex].episodes_per_day} eps/day → ${i.parsed.y}` } } } },
-  }));
+  paceChart.style.height = '340px';
+  bias.style.height = '340px';
 
   // ---- music lollipops
   const withMusic = d.shows.filter(s => s.music_pct != null).sort((a, b) => b.music_pct - a.music_pct);
@@ -180,9 +182,7 @@ export async function dashboard(root) {
 
   // ---- new index graphs: 9+ %, bingeability, rewatchability
   const nines = d.shows.filter(s => s.nine_pct != null).sort((a, b) => b.nine_pct - a.nine_pct);
-  const bingeShows = d.shows.filter(s => s.episodes_per_day != null).sort((a, b) => b.episodes_per_day - a.episodes_per_day);
-  const rewShows = d.shows.filter(s => s.rewatch_factor != null).sort((a, b) => b.rewatch_factor - a.rewatch_factor);
-  const rowH = Math.max(280, Math.min(640, Math.max(nines.length, bingeShows.length, rewShows.length) * 19 + 80));
+  const rowH = Math.max(260, nines.length * 17 + 60);
   // One bar per show, two colours stacked: green = 9+ (not a 10), golden = 10/10. Shininess is a
   // spectrum, not a switch: it ramps up continuously with the percentage and is at its fullest from
   // 44% of 9+ episodes (22% of 10/10s) — lower percentages keep a fainter shine and dimmer hue.
@@ -230,34 +230,8 @@ export async function dashboard(root) {
   }));
   nineBox.style.height = rowH + 'px';
 
-  const bingeBox = chartBox(() => ({
-    type: 'bar',
-    data: { labels: bingeShows.map(s => s.title), datasets: [{ label: 'Episodes per day', data: bingeShows.map(s => s.episodes_per_day),
-      backgroundColor: bingeShows.map(s => BINGE_COLORS[bingeLevel(s.episodes_per_day)?.i ?? 0]), borderRadius: 3, barPercentage: 0.78, categoryPercentage: 0.86 }] },
-    options: { indexAxis: 'y', animation: { duration: 800 }, layout: { padding: { right: 14 } },
-      scales: { x: { min: 0, title: { display: true, text: 'episodes per day' } }, y: { grid: { display: false }, ticks: tickTrunc(bingeShows) } },
-      onClick: (_e, el) => el.length && open(bingeShows[el[0].index].name), onHover: (e, el) => { e.native.target.style.cursor = el.length ? 'pointer' : 'default'; },
-      plugins: { legend: { display: false }, tooltip: { callbacks: { label: i => { const s = bingeShows[i.dataIndex], b = bingeLevel(s.episodes_per_day); return `${b?.name ?? ''} · ${fmt(s.episodes_per_day)} eps/day`; } } } } },
-  }));
-  bingeBox.style.height = rowH + 'px';
 
   const REW_COLORS = { none: '#64748b', low: '#f87171', moderate: '#fbbf24', high: '#4ade80', 'extremely high': '#22d3ee', infinite: '#c084fc' };
-  const rewColor = (label) => REW_COLORS[(label || '').toLowerCase()] || '#7c9cff';
-  const rewHost = h('div', {});
-  if (!rewShows.length) rewHost.append(h('div', { class: 'empty' }, 'No rewatchability data yet (add earlier watches in the Watching step).'));
-  else {
-    const rewBox = chartBox(() => ({
-      type: 'bar',
-      data: { labels: rewShows.map(s => s.title), datasets: [{ label: 'Rewatchability', data: rewShows.map(s => s.rewatch_factor),
-        backgroundColor: rewShows.map(s => rewColor(s.rewatch_label)), borderRadius: 3, barPercentage: 0.78, categoryPercentage: 0.86 }] },
-      options: { indexAxis: 'y', animation: { duration: 800 }, layout: { padding: { right: 14 } },
-        scales: { x: { title: { display: true, text: 'rewatchability factor' } }, y: { grid: { display: false }, ticks: tickTrunc(rewShows) } },
-        onClick: (_e, el) => el.length && open(rewShows[el[0].index].name), onHover: (e, el) => { e.native.target.style.cursor = el.length ? 'pointer' : 'default'; },
-        plugins: { legend: { display: false }, tooltip: { callbacks: { label: i => { const s = rewShows[i.dataIndex]; return `${s.rewatch_label || 'Rewatchability'} · factor ${fmt(s.rewatch_factor)}`; } } } } },
-    }));
-    rewBox.style.height = rowH + 'px';
-    rewHost.append(rewBox);
-  }
 
   root.append(h('div', { class: 'page fade' },
     h('h1', {}, 'Dashboard'), h('p', { class: 'sub' }, 'Everything in your Anime.txt, drawn. Click a bar or a dot to open the show.'),
@@ -267,21 +241,17 @@ export async function dashboard(root) {
     h('div', { class: 'grid g-side' },
       card('Ranking', 'all shows by final rating', rankChart),
       h('div', { class: 'col' },
-        card('Rating habits', 'official vs. episode average', bias, h('p', { class: 'small muted' }, 'Hover a dot for its installment name. Click a dot for its details; use ‹ › to swap between dots that are almost on top of each other.')),
-        card('Episode scores', 'exact distribution, 0 → 10', h('div', { class: 'row small mb' }, stepSel, h('label', { class: 'chk' }, dropChk, 'include dropped shows')), distHost, distInfo))),
-    h('div', { class: 'mt' }, card('Volatility', 'lowest → highest episode · ◆ mean · colour = volatility', h('div', { class: 'row between mb' },
-      h('div', { class: 'row small muted' }, h('span', {}, `steady σ ${fmt(Math.min(...sds))}`), h('div', { class: 'volbar' }), h('span', {}, `volatile σ ${fmt(Math.max(...sds))}`)), sortSel), volHost)),
-    h('div', { class: 'grid g2 mt' }, card('Category spread', 'lowest · mean · highest', catSpread), card('Pace vs. rating', 'do you rate binges higher?', paceChart)),
-    h('div', { class: 'grid g3 mt' },
-      card('9+ episodes', 'one bar per show: green = 9+ (not a 10), gold = 10/10 · shine is a spectrum — fullest from 44% 9+ / 22% 10s', nineBox),
-      card('Bingeability Index', 'episodes per day, coloured by level', bingeBox),
-      card('Rewatchability Index', 'rewatchability factor', rewHost)),
+        card('Rating habits', 'official vs. episode average', bias),
+        card('Episode scores', 'exact distribution, 0 → 10', h('div', { class: 'row small mb' }, stepSel, h('label', { class: 'chk' }, dropChk, 'include dropped shows')), distHost))),
+    h('div', { class: 'grid g2 mt' }, card('Volatility', 'click a dot to set the ± boundary', metronome), card('Pace vs. rating', 'do you rate binges higher?', paceChart)),
+    h('div', { class: 'grid g2 mt' }, card('9+ episodes', '', nineBox), markovCard(d.shows)),
     h('div', { class: 'grid g2 mt' },
       card('Music worth hearing', 'share of a soundtrack you rated 7+ · dot size = number of tracks', lolliHost),
       card('Most-credited composers', '2+ mentions', d.composers.length
         ? h('table', { class: 't' }, d.composers.map(c => h('tr', {}, h('td', {}, c.name), h('td', { class: 'muted' }, `${c.count}×`))))
         : h('div', { class: 'empty' }, 'No composer is credited twice yet.')))));
-  drawDist(); drawVol(); drawLolli();
+  root.lastElementChild.append(watchConstellation(d.shows));
+  drawDist(); drawLolli();
 }
 
 export async function library(root) {

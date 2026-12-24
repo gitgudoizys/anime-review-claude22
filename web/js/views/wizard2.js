@@ -78,7 +78,7 @@ export function step6(body, c) {
 
   // ---- average review + calibration against past shows
   const calOut = h('div', {});
-  const avgArea = c.bind(S, 'average_review', { tag: 'textarea', rows: 14, placeholder: '=== Season 1 ===\nMain: 8.0 / 10 …\nStory / Plot: 7.5 / 10 …' }, () => cal());
+  const avgArea = c.bind(S, 'average_review', { tag: 'textarea', rows: 14, placeholder: '=== Season 1 ===\nStory / Plot: 7.5 / 10 …\nNon-plot: 8.0 / 10 …' }, () => cal());
   const thr = h('input', { type: 'range', min: 0.25, max: 2, step: 0.25, value: 1, style: { width: '140px' } });
   const thrL = h('b', {}, '1'); thr.addEventListener('input', () => { thrL.textContent = thr.value; cal(); });
   const cal = debounce(async () => {

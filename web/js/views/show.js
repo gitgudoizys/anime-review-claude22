@@ -1,6 +1,7 @@
 import { h, clear, scoreColor, scorePill, fmt } from '../ui.js';
 import { get, post } from '../api.js';
-import { chartBox, episodeChart, overlayEpisodeChart, radarChart, musicChart, destroyCharts, pal, CATEGORIES, mvpPie, nameColors } from '../charts.js';
+import { chartBox, episodeChart, overlayEpisodeChart, musicChart, destroyCharts, pal, CATEGORIES, nameColors } from '../charts.js';
+import { fluidRadar, breakdown } from '../radar.js';
 import { card, collapsible, bingeMeter, loading } from './common.js';
 import { gradeRank, gradeColor, gradeStyle, tagToInstallment } from '../grades.js';
 import { episodeView } from '../epgraphs/index.js';
@@ -33,20 +34,29 @@ export async function showView(root, name) {
   const hist = avg.history || {};
   const others = all.filter(x => x.name !== a.name && x.episodes_per_day != null);
   const faster = hist.episodes_per_day != null && others.length ? Math.round(others.filter(x => x.episodes_per_day < hist.episodes_per_day).length / others.length * 100) : null;
+  const scores = insts.flatMap(i => i.scores);
+  const epAvg = scores.length ? scores.reduce((s, x) => s + x, 0) / scores.length : null;
+  const bias = a.rating != null && epAvg != null ? +(a.rating - epAvg).toFixed(2) : null;
+  const share = f => scores.length ? +(scores.filter(f).length / scores.length * 100).toFixed(1) : 0;
+  const z = share(s => s >= 9 && s < 10), v = share(s => s >= 10);
+  const square = (label, value, color) => h('div', { class: 'sq' }, h('b', { style: { color: color || 'var(--text)' } }, value), h('span', {}, label));
   root.append(h('div', { class: 'page fade' },
     h('div', { class: 'row between' }, h('a', { href: '#/library', class: 'muted' }, '← Library')),
-    h('div', { class: 'row', style: { gap: '16px', margin: '6px 0 4px' } }, h('h1', { style: { margin: 0 } }, a.title), scorePill(a.rating), a.dropped ? h('span', { class: 'pill dropped' }, 'dropped') : null),
+    h('div', { class: 'row between', style: { margin: '6px 0 8px' } }, h('div', { class: 'row', style: { gap: '12px' } }, h('h1', { style: { margin: 0 } }, a.title), a.dropped ? h('span', { class: 'pill dropped' }, 'dropped') : null),
+      h('div', { class: 'row', style: { gap: '10px' } }, square('official', a.rating != null ? fmt(a.rating) : '–'),
+        square('calibration bias', bias == null ? '–' : (bias > 0 ? '+' : '') + fmt(bias), tone(bias)), square('episode avg', epAvg != null ? fmt(epAvg) : '–'))),
     h('div', { class: 'row between', style: { alignItems: 'flex-start', marginBottom: '18px' } },
-      h('p', { class: 'sub', style: { margin: 0 } }, [`${insts.length} installment${insts.length === 1 ? '' : 's'}`, `${avg.episodes ?? '?'} episodes`,
-        avg.nine_plus ? `${avg.nine_plus.pct}% 9+` : null, avg.tens ? `${avg.tens.pct}% perfect 10s` : null, hist.days != null ? `${hist.days} days` : null].filter(Boolean).join(' · ')),
-      hist.episodes_per_day != null ? h('div', { style: { width: '340px', maxWidth: '100%' } }, bingeMeter(hist.episodes_per_day, faster != null ? `faster than ${faster}% of your other shows` : '')) : null),
+      h('div', { class: 'row', style: { gap: '8px' } },
+        h('div', { class: 'win' }, 'Episodes: ', h('b', {}, avg.episodes ?? scores.length)),
+        h('div', { class: 'win' }, '9+ Density: ', h('b', { style: { color: z ? 'var(--good)' : 'var(--faint)' } }, z + '%'), ' / ',
+          h('b', { style: { color: v ? '#f5c542' : 'var(--faint)' } }, v + '%')))),
     tabs, body));
   drawTabs();
 
   function episodeCells(cur) {
     return h('div', { class: 'epcells-wrap' }, cur.map(i => h('div', { class: 'epcells-inst' },
       h('div', { class: 'small muted' }, i.installment),
-      h('div', { class: 'epcells' }, i.scores.map((s, k) => h('span', { class: 'epcell', title: `${i.installment} · Episode ${k + 1}: ${s}`, style: { background: scoreColor(s) } }, (+s.toFixed(2)).toString()))))));
+      h('div', { class: 'epcells' }, i.scores.map((s, k) => h('span', { class: 'epcell', title: `${i.installment} · Episode ${k + 1}: ${s}`, style: { background: scoreColor(s) } }, (+s.toFixed(2)).toString())), h('span', { class: 'ep-sigma' }, `| σ ${fmt(i.deviation)}`)))));
   }
 
   function draw() {
@@ -59,7 +69,7 @@ export async function showView(root, name) {
     const items = cur.map(i => ({ name: i.installment, scores: i.scores, official: i.score, avg: i.avg, deviation: i.deviation, globalStart: i.globalStart,
       scenes: i.scenes.map(s => s.ep), sceneGrades: gradeMap[i.installment] || {}, reviews: i.review_episodes, nine: i.nine_plus }));
     const reader = h('div', {});
-    const reviewCard = collapsible('Reviews', 'what you wrote, episode by episode', reader, { key: 'reviews' });
+    const reviewCard = collapsible('Reviews', '', reader, { key: 'reviews' });
     const drawReader = () => {
       clear(reader);
       cur.forEach(i => {
@@ -93,16 +103,17 @@ export async function showView(root, name) {
       h('div', { class: 'row', style: { gap: '16px' } },
         h('label', { class: 'chk small' }, hideChk, 'hide favourite scenes'),
         h('label', { class: 'chk small' + (sel !== 'all' || insts.length < 2 ? ' muted' : '') }, overChk, 'overlay installments')),
-      h('span', { class: 'small muted' }, useOverlay ? 'Episode numbers restart inside each installment. Means and official scores are on the right.' : '✦ = favourite scene (coloured by grade) · ringed = 9+ · band = ±σ · click a point to read that episode'));
-    const epChart = collapsible('Episode scores', useOverlay ? 'installments overlaid' : '✦ = favourite scene · ringed = 9+ · click a point to read that episode',
+      h('span', { class: 'small muted' }, useOverlay ? 'Episode numbers restart inside each installment. Means and official scores are on the right.' : ''));
+    const epChart = collapsible('Episode scores', useOverlay ? 'installments overlaid' : '',
       h('div', { class: 'col' }, controls, chartNode, episodeCells(cur)), { key: 'episodes' });
     sections.push(epChart);
 
     // ---- stats strip
     sections.push(h('div', { class: 'grid g4' }, cur.slice(0, 4).map(i => h('div', { class: 'card flat' },
-      h('div', { class: 'row between' }, h('b', {}, i.installment), scorePill(i.score)),
-      h('div', { class: 'small muted', style: { marginTop: '6px' } }, `${i.episodes} eps · avg ${fmt(i.avg)} · σ ${fmt(i.deviation)}`),
-      h('div', { class: 'small muted' }, `9+: ${i.nine_plus.length} · 10: ${i.tens.length}${i.avg != null && i.score != null ? ` · you rated ${i.score > i.avg ? '+' : ''}${fmt(i.score - i.avg)} vs avg` : ''}`)))));
+      h('div', { class: 'row between', style: { alignItems: 'flex-start' } }, h('b', {}, i.installment), h('div', { class: 'col', style: { gap: '4px', alignItems: 'center' } }, scorePill(i.score),
+        i.avg != null && i.score != null ? h('span', { class: 'calbox', title: 'Calibration: official minus episode average', style: { color: tone(+(i.score - i.avg).toFixed(2)) } }, (i.score > i.avg ? '+' : '') + fmt(i.score - i.avg)) : null)),
+      h('div', { class: 'small muted', style: { marginTop: '6px' } }, `${i.episodes} eps | Peak density: `,
+        h('b', { style: { color: pctOf(i, s => s >= 9 && s < 10) ? 'var(--good)' : 'var(--faint)' } }, pctOf(i, s => s >= 9 && s < 10) + '%'), ' / ', h('b', { style: { color: pctOf(i, s => s >= 10) ? '#f5c542' : 'var(--faint)' } }, pctOf(i, s => s >= 10) + '%'))))));
     sections.push(reviewCard);
 
     // ---- categories
@@ -139,7 +150,9 @@ export async function showView(root, name) {
     }
 
     // ---- history + bingeability
-    sections.push(collapsible('Watching history', sel === 'all' && hist.days != null ? `${hist.days} days in total · ${hist.rewatches ?? 0} rewatches` : '',
+    const paces = insts.map(i => i.history.episodes_per_day).filter(x => x != null);
+    const paceAvg = hist.episodes_per_day ?? (paces.length ? paces.reduce((s, x) => s + x, 0) / paces.length : null);
+    sections.push(collapsible('Watching history', sel === 'all' && hist.days != null ? `${hist.days} days in total · ${hist.rewatches ?? 0} rewatches${paceAvg != null ? `, ${fmt(paceAvg)} index average` : ''}` : '',
       h('div', { class: 'grid g3' }, cur.map(i => { const x = i.history; return h('div', { class: 'card flat' }, h('b', {}, i.installment),
         h('div', { class: 'small muted', style: { margin: '6px 0 10px', lineHeight: 1.7 } }, x.start ? `${x.start} → ${x.end}` : 'dates unknown', x.days != null ? ` · ${x.days} days` : '',
           x.rewatch_label ? h('div', {}, `Rewatch: ${x.rewatch_label}${x.rewatch_factor != null ? ' (' + x.rewatch_factor + ')' : ''}`) : null,
@@ -173,45 +186,34 @@ function categoriesCard(a, cats, { sel, insts, all, catOverlays }) {
   }));
   const allSets = () => [...seasonSets(), ...catOverlays.map(o => ({ label: `${o.show} · ${o.season} (overlay)`, values: o.values, color: o.color, dashed: true }))];
 
-  // ---- the radar is updated in place (no rebuild, no black flash)
-  const box = seasons.length ? chartBox(() => radarChart(CATEGORIES, allSets(), { onToggle: renderRows }), 'tall') : null;
-  const refreshRadar = () => {
-    if (!box || !box.chart) return;              // chart not created yet: it will read the fresh sets on creation
-    const cfg = radarChart(CATEGORIES, allSets(), { onToggle: renderRows });
-    const shown = new Map(box.chart.data.datasets.map((d, i) => [d.label, !(box.chart.getDatasetMeta(i).hidden ?? d.hidden)]));
-    cfg.data.datasets.forEach(d => { if (shown.has(d.label)) d.hidden = !shown.get(d.label); });   // keep legend toggles
-    box.chart.data = cfg.data; box.chart.options = cfg.options; box.chart.update();
-  };
-  const visibleSeasons = () => {
-    if (!box || !box.chart) return seasons.filter(s => !(wanted && s !== wanted));
-    return seasons.filter((s, i) => !(box.chart.getDatasetMeta(i).hidden ?? box.chart.data.datasets[i]?.hidden));
-  };
+  // ---- the radar is updated in place (no rebuild, no black flash); legend toggles are kept
+  const radar = seasons.length ? fluidRadar(allSets(), { onToggle: () => renderRows() }) : null;
+  const refreshRadar = () => radar?.update(allSets());
+  const visibleSeasons = () => seasons.filter(s => !radar?.isHidden(s));
 
   // ---- overlay controls
-  const showSel = h('select', { style: { width: 'auto', maxWidth: '210px' } }, h('option', { value: '' }, 'Overlay show…'), ...all.map(s => h('option', { value: s.name }, s.title)));
-  const seasonSel = h('select', { style: { width: 'auto' } }, h('option', { value: '' }, 'pick season'));
-  let fetched = null;
-  showSel.addEventListener('change', async () => {
-    fetched = null; clear(seasonSel).append(h('option', { value: '' }, 'pick season'));
-    if (!showSel.value) return;
-    try {
-      const data = await get('show', { name: showSel.value }); fetched = data;
-      const keys = Object.keys(data.average?.categories || {});
-      if (!keys.length) seasonSel.append(h('option', { value: '' }, 'no category scores'));
-      keys.forEach(k => seasonSel.append(h('option', { value: k }, k)));
-    } catch (e) { seasonSel.append(h('option', { value: '' }, 'could not load')); }
-  });
-  const addOverlay = () => {
-    if (!fetched || !seasonSel.value) return;
-    const season = seasonSel.value, catsObj = fetched.average?.categories?.[season] || {};
+  const pairs = new Map();                       // "Title — Season" -> [show, season]
+  const dl = h('datalist', { id: 'ov-list' });
+  const showSel = h('input', { list: 'ov-list', placeholder: 'Overlay show… type a name', style: { width: '340px' }, onKeydown: (e) => { if (e.key === 'Enter') addOverlay(); } });
+  get('dashboard').then(d => {
+    const titles = Object.fromEntries(all.map(s => [s.name, s.title]));
+    d.categories.forEach(c => pairs.set(`${titles[c.show] || c.show} — ${c.season}`, [c.show, c.season]));
+    dl.append(...[...pairs.keys()].map(value => h('option', { value })));
+  }).catch(() => { showSel.placeholder = 'could not load the list'; });
+  const addOverlay = async () => {
+    const q = showSel.value.trim().toLowerCase(); if (!q) return;
+    const hit = [...pairs].find(([l]) => l.toLowerCase() === q) || [...pairs].find(([l]) => l.toLowerCase().includes(q));
+    if (!hit) return;
+    const [name, season] = hit[1];
+    showSel.value = '';
+    const data = await get('show', { name });
     const values = {}, texts = {};
-    Object.entries(catsObj).forEach(([c, v]) => { values[c] = v.score; if (v.text) texts[c] = v.text; });
-    catOverlays.push({ show: fetched.title || fetched.name, showName: fetched.name, season,
+    Object.entries(data.average?.categories?.[season] || {}).forEach(([c, v]) => { values[c] = v.score; if (v.text) texts[c] = v.text; });
+    catOverlays.push({ show: data.title || data.name, showName: data.name, season,
       color: pal(seasons.length + catOverlays.length + 1), values, texts });
-    showSel.value = ''; clear(seasonSel).append(h('option', { value: '' }, 'pick season')); fetched = null;
     refreshRadar(); renderChips(); renderRows();
   };
-  const overlayControls = h('div', { class: 'row mb', style: { gap: '8px' } }, showSel, seasonSel, h('button', { class: 'small', onClick: addOverlay }, 'Add overlay'));
+  const overlayControls = h('div', { class: 'row mb', style: { gap: '8px' } }, showSel, dl, h('button', { class: 'small', onClick: addOverlay }, 'Add overlay'));
   const chipHost = h('div', { class: 'row small mb', style: { gap: '8px' } });
   const renderChips = () => {
     clear(chipHost);
@@ -223,42 +225,32 @@ function categoriesCard(a, cats, { sel, insts, all, catOverlays }) {
   };
 
   // ---- the side rows follow whatever the legend currently shows
-  const rows = h('div', { class: 'col' });
+  const rows = h('div', { class: 'col', style: { minWidth: '0' } });
   function renderRows() {
-    clear(rows);
+    clear(rows).append(h('h3', {}, '11-category critique breakdown'));
     const vis = visibleSeasons();
     if (!vis.length) rows.append(h('div', { class: 'muted' }, 'All seasons are hidden from the radar — click one in the legend below it to bring it back.'));
     vis.forEach(s => {
       const i = seasons.indexOf(s);
       rows.append(h('h3', { style: { marginTop: '10px', color: pal(i) } }, s));
-      const ordered = CATEGORIES.filter(c => cats[s][c]).map(c => [c, cats[s][c]]);
-      ordered.forEach(([c, v]) => {
+      // overlays hidden in the radar legend drop their lines and text too
+      const overlays = catOverlays.filter(o => !radar.isHidden(`${o.show} · ${o.season} (overlay)`))
+        .map(o => ({ name: `${o.show} · ${o.season}`, color: o.color, scores: o.values, texts: o.texts }));
+      rows.append(breakdown(cats[s], overlays, c => {
         const curTag = (tags.map[a.name] || {})[s]?.[c] || '';
         const dot = h('i', { class: 'tagdot', style: { background: curTag ? tags.tags[curTag]?.color : 'var(--surface3)' } });
         const tagSel = h('select', { style: { width: '150px', padding: '3px 6px', fontSize: '12px' }, onChange: async () => {
           const t = tagSel.value || null; await post('pillars', { show: a.name, season: s, category: c, tag: t }); dot.style.background = t ? tags.tags[t].color : 'var(--surface3)'; } },
           h('option', { value: '' }, '— no tag'), Object.entries(tags.tags).filter(([k]) => !k.startsWith('custom') || k === curTag).map(([k, t]) => h('option', { value: k, selected: k === curTag }, t.label === 'custom' ? 'custom colour' : t.label)));
-        // smaller lines under the bar for every overlay score
-        const overlayMarks = catOverlays.filter(o => o.values[c] != null).map(o => h('i', { class: 'ov-mark', title: `${o.show} · ${o.season}: ${fmt(o.values[c])}`,
-          style: { left: Math.max(0, Math.min(10, o.values[c])) * 10 + '%', background: o.color } }));
-        const reviewParts = [];
-        if (v.text) reviewParts.push(h('div', { class: 'ep-text' }, v.text));
-        catOverlays.forEach(o => { if (o.texts[c]) reviewParts.push(h('div', {}, h('div', { class: 'small muted' }, `Overlay — ${o.show} · ${o.season}`), h('div', { class: 'ep-text' }, o.texts[c]))); });
-        rows.append(h('div', {},
-          h('div', { class: 'cat-row' }, h('span', {}, dot, c), h('div', { class: 'bar' }, h('i', { style: { width: v.score * 10 + '%', background: scoreColor(v.score) } })), h('b', {}, fmt(v.score))),
-          overlayMarks.length ? h('div', { class: 'ov-marks' }, overlayMarks) : null,
-          reviewParts.length
-            ? h('details', { class: 'raw', style: { marginTop: '2px', padding: '4px 10px' } }, h('summary', { class: 'small' }, 'review text'),
-              h('div', { class: 'row', style: { margin: '6px 0' } }, h('span', { class: 'small muted' }, 'Tag:'), tagSel), ...reviewParts)
-            : h('div', { class: 'row' }, tagSel)));
-      });
+        return { dot, tag: h('div', { class: 'row', style: { margin: '6px 0' } }, h('span', { class: 'small muted' }, 'Tag:'), tagSel) };
+      }));
     });
   }
   renderChips(); renderRows();
 
-  return collapsible('Categories', 'from the Average review — the legend under the radar shows/hides seasons (a picked tab only greys the rest, never blocks them); overlay another season or show; review text included',
+  return collapsible('Categories', '',
     h('div', { class: 'col' }, overlayControls, chipHost,
-      h('div', { class: 'grid g2' }, box ?? h('div', { class: 'empty' }, 'Nothing to plot.'), rows)), { key: 'categories' });
+      h('div', { class: 'grid g2' }, radar?.node ?? h('div', { class: 'empty' }, 'Nothing to plot.'), rows)), { key: 'categories' });
 }
 
 /** Episode scores of one installment, split into arc segments (for the arc graph). */
@@ -341,18 +333,18 @@ function arcsCard(cur, arcRows, avgArcs, allInsts) {
     : null;
 
   const parts = [];
+  const agg = {}; arcRows.forEach(x => (x.mvps || []).forEach(m => { agg[m.name] = (agg[m.name] || 0) + m.count; }));
+  const totals = avgArcs?.mvps?.length ? avgArcs.mvps : Object.entries(agg).map(([name, count]) => ({ name, count }));
   if (arcRows.length) {
     parts.push(h('div', { class: 'row between mb', style: { gap: '12px' } }, h('span', { class: 'small muted' }, 'Top three ranked arcs get a medal — no matter the sort order.'), sortSel));
     parts.push(tableHost);
   }
   if (graph) parts.push(graph);
   if (arcRows.length) {
-    parts.push(h('div', { class: 'mt' }, h('h3', {}, 'MVPs per arc'), h('div', { class: 'arcgrid' }, arcRows.map(x => h('div', { class: 'card flat', style: { padding: '12px' } },
-      h('div', { class: 'row between' }, h('b', { class: 'small' }, x.name), scorePill(x.rating)),
-      x.mvps && x.mvps.length ? [chartBox(() => mvpPie(x.mvps, colorOf), 'pie'),
-        h('div', { class: 'col', style: { gap: '3px', marginTop: '8px' } }, x.mvps.map(m => h('div', { class: 'legend-li' }, h('i', { class: 'tagdot', style: { background: colorOf(m.name) } }), `${m.name} · ${m.count}`)))]
-        : h('div', { class: 'small muted', style: { padding: '30px 0', textAlign: 'center' } }, 'no MVP breakdown stored'),
-      x.mvp ? h('div', { class: 'small muted', style: { marginTop: '6px' } }, 'Official MVP: ', h('b', { style: { color: 'var(--text)' } }, x.mvp)) : null)))));
+    parts.push(h('div', { class: 'mt' }, h('h3', {}, 'MVPs per arc'), h('div', { class: 'piegrid' },
+      totals.length ? pieCard('Overall series', 'All arcs combined', totals, colorOf, avgArcs?.official_mvp ? `official MVP: ${avgArcs.official_mvp}` : '', true) : null,
+      arcRows.map(x => pieCard(`${x.inst} · E${x.start}–${x.end}`, x.name, x.mvps || [], colorOf,
+        [x.rating != null ? `your score: ${x.rating}/10` : '', x.mvp && x.mvp !== 'None' ? `MVP: ${x.mvp}` : ''].filter(Boolean).join(' · '))))));
   }
   if (avgArcs && avgArcs.mvps.length) {
     const top = avgArcs.mvps.slice(0, 12);
@@ -361,5 +353,27 @@ function arcsCard(cur, arcRows, avgArcs, allInsts) {
         options: { indexAxis: 'y', plugins: { legend: { display: false } }, scales: { y: { grid: { display: false } }, x: { ticks: { precision: 0 } } } } }), 'short')));
   }
   drawTable();
-  return collapsible('Arcs & MVPs', 'sort the table · medals for the top three ranked arcs · episode graph per arc', h('div', { class: 'col' }, parts), { key: 'arcs' });
+  return collapsible('Arcs & MVPs', '', h('div', { class: 'col' }, parts), { key: 'arcs' });
 }
+
+/** Donut with the award total in the middle and a count/percentage legend beside it (ZAI v2.3 style). */
+function pieCard(badge, title, mvps, colorOf, foot, overall) {
+  const list = [...mvps].sort((a, b) => b.count - a.count), total = list.reduce((s, m) => s + m.count, 0);
+  const R = 31, C = 2 * Math.PI * R; let off = 0;
+  const donut = h('div', { class: 'piesvg' });
+  donut.innerHTML = `<svg viewBox="0 0 86 86" width="86" height="86"><g transform="rotate(-90 43 43)">${total ? '' : '<circle class="pie-none" cx="43" cy="43" r="31"/>'}</g>
+    <text class="pie-n" x="43" y="43">${total || 'N/A'}</text><text class="pie-l" x="43" y="54">${total ? 'MVPs' : ''}</text></svg>`;
+  const g = donut.querySelector('g');
+  list.forEach(m => {
+    const len = m.count / total * C, c = document.createElementNS('http://www.w3.org/2000/svg', 'circle'), t = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+    Object.entries({ class: 'pie-slice', cx: 43, cy: 43, r: R, stroke: colorOf(m.name), 'stroke-dasharray': `${Math.max(0, len - (list.length > 1 ? 1.5 : 0))} ${C}`, 'stroke-dashoffset': -off }).forEach(([k, v]) => c.setAttribute(k, v));
+    t.textContent = `${m.name}: ${m.count} of ${total}`; c.append(t); g.append(c); off += len;
+  });
+  return h('div', { class: 'piecard' + (overall ? ' overall' : '') }, donut, h('div', { class: 'grow' },
+    h('span', { class: 'piebadge' }, badge), h('div', { class: 'pietitle', title }, title),
+    list.map(m => h('div', { class: 'pieleg' }, h('span', {}, h('i', { class: 'tagdot', style: { background: colorOf(m.name) } }), m.name), h('span', {}, h('b', {}, m.count), ` (${Math.round(m.count / total * 100)}%)`))),
+    foot ? h('div', { class: 'piefoot' }, foot) : null));
+}
+
+const tone = n => n > 0 ? 'var(--good)' : n < 0 ? 'var(--bad)' : 'var(--muted)';
+const pctOf = (i, f) => i.scores.length ? +(i.scores.filter(f).length / i.scores.length * 100).toFixed(1) : 0;
