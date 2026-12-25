@@ -5,7 +5,7 @@ import { dashboard, library } from './views/dashboard.js';
 import { showView } from './views/show.js';
 import { calibrate } from './views/calibrate.js';
 
-const NAV = [['#/', '▦', 'Dashboard'], ['#/library', '☰', 'Library'], ['#/calibrate', '⚖', 'Calibrate'], ['#/styles', '🎨', 'Graph styles'], ['#/new', '✎', 'New review'], ['#/tools', '🛠', 'Tools'], ['#/settings', '⚙', 'Settings']];
+const NAV = [['#/', '▦', 'Dashboard'], ['#/library', '☰', 'Library'], ['#/vesperglass', '◈', 'Vesperglass'], ['#/calibrate', '⚖', 'Calibrate'], ['#/styles', '🎨', 'Graph styles'], ['#/new', '✎', 'New review'], ['#/tools', '🛠', 'Tools'], ['#/settings', '⚙', 'Settings']];
 let views = {};
 async function lazy(name) { return (views[name] ||= await import(`./views/${name}.js`)); }
 
@@ -16,6 +16,12 @@ async function route() {
   const params = new URLSearchParams(qs || '');
   const main = $('#main'); clear(main); main.scrollTop = 0;
   $('#nav').querySelectorAll('a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === (path.startsWith('#/show/') ? '#/library' : path)));
+  main.classList.toggle('gallery', path === '#/vesperglass');
+  if (path === '#/vesperglass') {
+    $('#nav a.on').scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    main.append(h('iframe', { src: '/static/vesperglass/index.html', title: 'Vesperglass' }));
+    return;
+  }
   const root = h('div', {}); main.append(root);
   try {
     if (path === '#/' || path === '') await dashboard(root);

@@ -58,6 +58,9 @@ def test_database_cells_equal_legacy_parse():
 
 
 def test_category_extraction_matches_legacy():
+    # The legacy script starts with Main and groups Humor and Fan-service before Dialogue.
+    legacy_order = ["Main", "Story / Plot", "Non-plot", "Humor", "Fan-service Toleration",
+                    "Dialogue", "World-building", "Characters", "Visuals", "Sound", "Enjoyment"]
     checked = 0
     for show in DB.shows:
         avg = show.average
@@ -67,8 +70,9 @@ def test_category_extraction_matches_legacy():
             new = {k: v for k, v in analysis.category_scores(avg.cells["Review"]).items() if k[0] in "sm"}
             assert old.keys() == new.keys(), show.name
             for k in old:   # the new parser may find MORE (e.g. "4.25/10" without spaces), never less or different
-                for a, b in zip(old[k], new[k]):
-                    assert a is None or a == b, (show.name, k, a, b)
+                actual = dict(zip(analysis.CATEGORIES, new[k], strict=True))
+                for category, score in zip(legacy_order, old[k], strict=True):
+                    assert score is None or score == actual[category], (show.name, k, category, score, actual[category])
             checked += 1
     assert checked >= 15
 

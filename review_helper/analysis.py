@@ -103,6 +103,28 @@ def parse_categories(text: str) -> dict:
     return out
 
 
+def vesperglass_windows(db: Database) -> dict:
+    """Build Vesperglass bulk entries in database order, preserving unrated pane positions."""
+    windows = []
+    skipped = 0
+    for show in db.shows:
+        average = show.average
+        sections = parse_categories(average.cells.get("Review", "")) if average else {}
+        for row in show.installments:
+            cats = sections.get(row.installment, {})
+            overall = row.score
+            if not cats or overall is None or not 1 <= overall <= 10:
+                skipped += 1
+                continue
+            panes = [cats.get(name, {}).get("score") for name in CATEGORIES]
+            fields = [str(x) if x is not None and 1 <= x <= 10 else "-" for x in panes]
+            if all(field == "-" for field in fields):
+                skipped += 1
+                continue
+            windows.append([show.name, row.installment, ", ".join([*fields, str(overall)])])
+    return {"windows": windows, "skipped": skipped}
+
+
 def category_scores(text: str) -> dict[str, list]:
     """Legacy extract_ratings_by_season: {'s1': [11 scores or None], 'm1': …} (used by the consistency check)."""
     res = {}

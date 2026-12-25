@@ -186,6 +186,50 @@ def test_arc_mvps_are_parsed_and_dashboard_numbers_add_up():
     assert all(s["vol"] and s["vol"]["min"] <= s["vol"]["mean"] <= s["vol"]["max"] for s in d["shows"])
 
 
+def test_vesperglass_installment_scores_and_pane_order():
+    from unittest.mock import patch
+    from review_helper import server
+
+    # Both the installment sections and the categories are deliberately out of order.
+    text = """NAME: A, "quoted" show
+RATING: 9/10
+| Installment | Score | Review |
++-------------+-------+--------+
+| Season 1 | 6.81/10 | |
++-------------+-------+--------+
+| Movie 1 | 9.1/10 | |
++-------------+-------+--------+
+| OVA 1 | 8.0/10 | |
++-------------+-------+--------+
+| Season 2 | 5.0/10 | |
++-------------+-------+--------+
+| Average | 7.2/10 | === Movie 1 === |
+| | | Story / Plot: 2/10 Non-plot: /10 Dialogue: 4/10 |
+| | | === Season 1 === |
+| | | Main: 5.25/10 Sound: 9/10 Enjoyment: 10/10 Visuals: 8/10 |
+| | | Fan-service Toleration: 7/10 Humour: 6/10 Characters: 5/10 |
+| | | World-building: 4/10 Dialogue: 3/10 Non-plot: 2/10 Story / Plot: 1.1/10 |
+| | | === OVA 1 === Main: 9/10 |
+| | | === Season 2 === No ratings yet. |
+"""
+    with patch.object(server, "db") as db:
+        db.return_value.shows = parse_text(text)
+        client = server.app.test_client()
+        assert client.get("/static/vesperglass/index.html").status_code == 200
+        db.assert_not_called()
+        response = client.get("/api/vesperglass")
+        db.assert_called_once_with()
+    title = 'A, "quoted" show'
+    assert response.get_json() == {
+        "windows": [
+            [title, "Season 1", "1.1, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 5.25, 6.81"],
+            [title, "Movie 1", "2.0, -, 4.0, -, -, -, -, -, -, -, -, 9.1"],
+            [title, "OVA 1", "-, -, -, -, -, -, -, -, -, -, 9.0, 8.0"],
+        ],
+        "skipped": 1,
+    }
+
+
 def test_rating_points_use_the_same_rule_as_close_shows():
     db = Database(ROOT / "Anime.txt")
     pts = scoring.rating_points(db)
