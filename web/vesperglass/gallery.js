@@ -1422,12 +1422,17 @@ function monument(x,y){
 }
 // The Thinker. Facets of warm light and green patina on a dark bronze casting.
 // The same transform applies to the figure, rock and both feet.
+let statue;
 function thinker(x,ground){
-  g.save();g.translate(x-39,ground-105);
+  statue = { left: x - 39, top: ground - 105, paths: [] };
+  g.save();g.translate(statue.left,statue.top);
   const p=['#11181c','#1b2526','#2b3734','#44534a','#66725b','#95926a','#ceb477','#ffe2a1','#694b30','#977043','#d79655','#406060','#709180'];
   function f(i,d,stroke=false){
     const a=new Path2D(d);
-    if(stroke){g.strokeStyle=p[0];g.lineJoin='round';g.lineWidth=1.5;g.stroke(a)}
+    if(stroke){
+      statue.paths.push(a);
+      g.strokeStyle=p[0];g.lineJoin='round';g.lineWidth=1.5;g.stroke(a)
+    }
     g.fillStyle=p[i];g.fill(a)
   }
   function l(i,d,w=1){
@@ -1510,66 +1515,24 @@ function thinker(x,ground){
   l(6,'M13 27L15 29M18 24L21 24');
   g.restore()
 }
-// Downsample in one pass per axis, with a small negative lobe to keep
-// the lead lines and the tiny light/dark features of the seals distinct.
-// Use one scale for both axes and keep the fractional bottom edge on the sill.
-const reductions=new Map(),kernels=new Map();
-function taps(src,dst,factor){
-  const id=[src,dst,factor].join(':');
-  if(kernels.has(id))return kernels.get(id);
-  const sinc=t=>t===0?1:sin(Math.PI*t)/(Math.PI*t);
-  const rows=[];
-  for(let i=0;i<dst;i++){
-    const x=(i+.5)/factor-.5,rad=2/factor;
-    const weights=[],first=Math.max(0,Math.ceil(x-rad));
-    let sum=0;
-    for(let j=first;j<=Math.min(src-1,floor(x+rad));j++){
-      const t=(j-x)*factor,w=sinc(t)*sinc(t/2);
-      weights.push(w);sum+=w
-    }
-    rows.push({first,weights:weights.map(w=>w/sum)})
+// Every pane is independent. The lossless sheet holds the original 200 × 520
+// windows for blank and ratings 1–10. Column i is artFor(Array(11).fill(i || null)).
+// Assemble at source size before scaling
+// the whole window so fractional display sizes never leave gaps between panes.
+const panes = new Image();
+panes.src = './panes.webp';
+const assembled = surface(200, 520);
+const pieces = assembled.getContext('2d');
+function galleryWindow(ratings) {
+  if (!panes.naturalWidth) return artFor(ratings);
+  pieces.clearRect(0, 0, 200, 520);
+  for (let i = 0; i < 11; i++) {
+    const x = (i % 2) * 100, y = i === 10 ? 0 : 120 + floor(i / 2) * 80;
+    const w = i === 10 ? 200 : 100, h = i === 10 ? 120 : 80;
+    pieces.drawImage(panes, (ratings[i] ?? 0) * 200 + x, y, w, h, x, y, w, h);
   }
-  if(kernels.size>=8)kernels.clear();
-  kernels.set(id,rows);return rows
+  return assembled;
 }
-function miniature(ratings,w){
-  const key=w+'-'+ratings.slice(0,11).join(',');
-  if(reductions.has(key))return reductions.get(key);
-  const art=artFor(ratings),sw=art.width,sh=art.height,f=w/sw,h=round(sh*f);
-  const src=art.getContext('2d').getImageData(0,0,sw,sh).data;
-  const mid=new Float32Array(w*sh*4);
-  const out=surface(w,h),ctx=out.getContext('2d'),img=ctx.createImageData(w,h);
-  const cols=taps(sw,w,f),rows=taps(sh,h,f);
-  for(let x=0;x<w;x++){
-    const {first,weights}=cols[x];
-    for(let y=0;y<sh;y++){
-      let r=0,g=0,b=0,a=0,j=(sw*y+first)*4;
-      for(let k=0;k<weights.length;k++,j+=4){
-        const t=weights[k]*src[j+3];
-        r+=src[j]*t;g+=src[j+1]*t;b+=src[j+2]*t;a+=t
-      }
-      const i=(y*w+x)*4;
-      mid[i]=r;mid[i+1]=g;mid[i+2]=b;mid[i+3]=a
-    }
-  }
-  for(let y=0;y<h;y++){
-    const {first,weights}=rows[y];
-    for(let x=0;x<w;x++){
-      let r=0,g=0,b=0,a=0,j=(first*w+x)*4;
-      for(let k=0;k<weights.length;k++,j+=4*w){
-        const t=weights[k];
-        r+=mid[j]*t;g+=mid[j+1]*t;b+=mid[j+2]*t;a+=mid[j+3]*t
-      }
-      const i=(y*w+x)*4;
-      if(a>0){img.data[i]=r/a;img.data[i+1]=g/a;img.data[i+2]=b/a;img.data[i+3]=a}
-    }
-  }
-  ctx.putImageData(img,0,0);
-  if(reductions.size>=48)reductions.delete(reductions.keys().next().value);
-  reductions.set(key,out);return out
-}
-// Use a single high-quality reduction from the original pane artwork.
-// Never rasterize the glass into the coarser background grid.
 // Paint text at the same resolution as the panes, including exported images.
 function plateWidth(){return Math.min(104,bay-10)}
 function drawName(ctx,{name,suffix,x,signY},d){
@@ -1622,8 +1585,9 @@ function paintScene(canvas,density){
     drawName(ctx,slot,density);
     const size=Math.max(1,round(w*density));
     const u=round(x*density-size/2),v=round((y-h/2)*density);
-    if(size<190)ctx.drawImage(miniature(ratings,size),u,v);
-    else ctx.drawImage(artFor(ratings,size>200?2:1),u,v,size,size*520/200)
+    // High-DPI displays use the fast preview too. Keep full detail for PNG export.
+    const art = canvas !== base && size > 200 ? artFor(ratings, 2) : galleryWindow(ratings);
+    ctx.drawImage(art, u, v, size, round(size * 520 / 200))
   }
 }
 function animateScene(ctx,density,t){
@@ -1671,7 +1635,7 @@ let lastLayout='';
 function resize(){
   hideTip();
   const w=stage.clientWidth,h=stage.clientHeight;
-  if(!w||!h)return;
+  if(!w||!h||window.frameElement?.hidden)return;
   const layout=[w,h,zoomed,window.devicePixelRatio].join('/');
   if(layout===lastLayout)return;
   lastLayout=layout;
@@ -1694,6 +1658,18 @@ function resize(){
   $('pan').style.cssText='width:'+Math.max(w,W*scale)+'px;height:'+Math.max(h,H*scale)+'px;';
   drawStill()
 }
+// Use the actual painted silhouettes in the scene's coordinate system. This
+// accounts for the balcony moving on resize and the scroll offset when zoomed.
+stage.addEventListener('click', e => {
+  if (!statue || e.target.closest('button')) return;
+  const rect = scene.getBoundingClientRect();
+  const x = (e.clientX - rect.left) * W / rect.width - statue.left;
+  const y = (e.clientY - rect.top) * H / rect.height - statue.top;
+  const ctx = wall.getContext('2d');
+  if (statue.paths.some(path => ctx.isPointInPath(path, x, y))) {
+    window.frameElement?.dispatchEvent(new Event('thinker'));
+  }
+});
 function goToWindow(){
   const b=view.querySelector('[data-record="'+chosen+'"]');
   if(b)b.scrollIntoView({block:'nearest',inline:'nearest'})
@@ -2066,10 +2042,13 @@ function motionButton(){
   $('motion').setAttribute('aria-label',paused?'Play animation':'Pause animation');
   $('motion').firstChild.innerHTML=paused?'<path d="M7 4v16l13-8Z" fill="currentColor"/>':'<path d="M8 5v14m8-14v14" stroke-width="3.4"/>'
 }
+function syncMotion() {
+  cancelAnimationFrame(request);
+  lastTime = 0;
+  if (!paused && !window.frameElement?.hidden) request = requestAnimationFrame(tick);
+}
 $('motion').onclick=()=>{
-  paused=!paused;motionButton();cancelAnimationFrame(request);lastTime=0;
-
-  if(!paused)request=requestAnimationFrame(tick)
+  paused=!paused;motionButton();syncMotion()
 };
 function focusMode(on){
   $('studio').classList.toggle('focus',on);placeTools();
@@ -2111,7 +2090,22 @@ function start(){
   resize();
   new ResizeObserver(resize).observe(stage);
   window.addEventListener('resize',()=>{if(!stage.clientWidth)return;resize()});
-  if(!paused)request=requestAnimationFrame(tick)
+  window.frameElement.addEventListener('galleryvisibility', () => {
+    hideTip();
+    if (window.frameElement.hidden) {
+      ed.close();
+      bulk.close();
+    } else {
+      resize();
+    }
+    syncMotion();
+  });
+  syncMotion();
 }
 
-start();
+if (window.frameElement) {
+  // If the sheet is unavailable, the original vector renderer still works.
+  panes.decode().then(start, start);
+} else {
+  location.replace('/');
+}

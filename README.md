@@ -35,11 +35,17 @@ arcs with an MVP pie per arc; scenes coloured C- → S++; bingeability meters; c
 calibrate page whose graph shows all your overall ratings and zooms in on the score you type, plus a compare view
 where you can pick individual seasons (even two seasons of the same show).
 
-## Vesperglass
+<details>
+<summary>Hidden galleries (spoilers)</summary>
 
-Open **Vesperglass** in the sidebar and click **Refresh windows** to rebuild the gallery from the
+### Vesperglass
+
+Click the **shows** count card on the dashboard five times. The count can change as you
+add reviews. Click **Refresh windows** to rebuild the gallery from the
 configured database. This replaces any gallery edits. Until then, the same browser at the same
 address restores your saved windows, order and page, even if you change `Anime.txt`.
+The gallery stays in memory while you navigate within the tab. Its animation pauses when
+hidden. Clearing site data removes the browser's saved gallery.
 The gallery never writes to the review database. Use **Edit list → Download list** to keep a copy.
 
 Each window represents one installment. Hover to see the full show title, installment, overall
@@ -58,9 +64,10 @@ blank. Installments without any categories or a valid Score are skipped.
 All ratings round up to whole numbers. A score of 1 glows black, 2 red, 3–7 has no glow,
 8–9 glow gold and 10 glows white.
 
-## Rating Garden
+### Rating Garden
 
-Open **Rating Garden** to plant one flower per officially rated installment. The searchable
+Click **The Thinker** on the middle floor of Vesperglass to open Rating Garden.
+Use the browser's Back button to return. Each officially rated installment gets one flower. The searchable
 **Official ratings** list keeps the original scores. A star (`*`) marks an installment with
 at least one S−, S, S+ or S++ favourite scene. Each starred flower has one bee.
 
@@ -73,6 +80,8 @@ leaves space between beds and adds plots when needed. Very long shows can span m
 rows with matching bows. Drag to rearrange the current plot, or export it as a PNG.
 Reopening the tab or choosing **Refresh garden** reloads the database and resets positions.
 The garden never edits reviews or ratings.
+
+</details>
 
 ## Added in the second round
 

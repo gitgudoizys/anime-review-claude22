@@ -8,7 +8,7 @@ import { statCard, card, showCard, loading, bingeLevel, BINGE_COLORS } from './c
 const median = (a) => { const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const deltaNum = (v) => (v >= 0 ? '+' : '') + v.toFixed(2);
 
-export async function dashboard(root) {
+export async function dashboard(root, openGallery) {
   root.append(loading());
   const d = await get('dashboard');
   clear(root);
@@ -243,10 +243,18 @@ export async function dashboard(root) {
 
   const REW_COLORS = { none: '#64748b', low: '#f87171', moderate: '#fbbf24', high: '#4ade80', 'extremely high': '#22d3ee', infinite: '#c084fc' };
 
+  const shows = statCard(T.shows, `shows (${T.dropped} dropped)`);
+  let presses = 0;
+  // Keep the ordinary stat card appearance, including on repeated taps.
+  Object.assign(shows.style, { userSelect: 'none', touchAction: 'manipulation', webkitTapHighlightColor: 'transparent' });
+  shows.addEventListener('click', () => {
+    if (++presses === 5) openGallery();
+  });
+
   root.append(h('div', { class: 'page fade' },
     h('h1', {}, 'Dashboard'), h('p', { class: 'sub' }, 'Everything in your Anime.txt, drawn. Click a bar or a dot to open the show.'),
     h('div', { class: 'grid g4 mb' },
-      statCard(T.shows, `shows (${T.dropped} dropped)`), statCard(T.episodes, `episodes · ${T.installments} installments`),
+      shows, statCard(T.episodes, `episodes · ${T.installments} installments`),
       statCard(fmt(T.mean_rating), 'mean rating'), statCard(T.days, `days of watching · ${T.tracks} tracks rated`)),
     h('div', { class: 'grid g-side' },
       card('Ranking', 'all shows by final rating', rankChart),
