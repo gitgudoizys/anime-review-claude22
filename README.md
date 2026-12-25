@@ -35,6 +35,54 @@ arcs with an MVP pie per arc; scenes coloured C- → S++; bingeability meters; c
 calibrate page whose graph shows all your overall ratings and zooms in on the score you type, plus a compare view
 where you can pick individual seasons (even two seasons of the same show).
 
+<details>
+<summary>Hidden galleries (spoilers)</summary>
+
+### Vesperglass
+
+Click the **shows** count card on the dashboard five times. The count can change as you
+add reviews. Click **Refresh windows** to rebuild the gallery from the
+configured database. This replaces any gallery edits. Until then, the same browser at the same
+address restores your saved windows, order and page, even if you change `Anime.txt`.
+The gallery stays in memory while you navigate within the tab. Its animation pauses when
+hidden. Clearing site data removes the browser's saved gallery.
+The gallery never writes to the review database. Use **Edit list → Download list** to keep a copy.
+
+Each window represents one installment. Hover to see the full show title, installment, overall
+score and pane under the pointer. Click a window to inspect or edit it. Missing categories stay
+blank. Installments without any categories or a valid Score are skipped.
+
+| Row | Left | Right |
+| --- | --- | --- |
+| 1 | 1. Story / Plot | 2. Non-plot |
+| 2 | 3. Dialogue | 4. World-building |
+| 3 | 5. Characters | 6. Humor |
+| 4 | 7. Fan-service Toleration | 8. Visuals |
+| 5 | 9. Sound | 10. Enjoyment |
+
+**Main** is pane 11 in the crown. The 12th value is the installment's own **Score**.
+All ratings round up to whole numbers. A score of 1 glows black, 2 red, 3–7 has no glow,
+8–9 glow gold and 10 glows white.
+
+### Rating Garden
+
+Click **The Thinker** on the middle floor of Vesperglass to open Rating Garden.
+Use the browser's Back button to return. Each officially rated installment gets one flower. The searchable
+**Official ratings** list keeps the original scores. A star (`*`) marks an installment with
+at least one S−, S, S+ or S++ favourite scene. Each starred flower has one bee.
+
+Hover over a flower to see the show, installment, score and flower type. Select a flower
+or a list entry for details. Scores round up, with tier 1 as the minimum. A 9.99 grows
+a tier-9 orchid hydrangea. Only an exact 10 grows the Picotee lisianthus.
+
+Installments from one show share a bed. Single installments grow on the lawn. The garden
+leaves space between beds and adds plots when needed. Very long shows can span multiple
+rows with matching bows. Drag to rearrange the current plot, or export it as a PNG.
+Reopening the tab or choosing **Refresh garden** reloads the database and resets positions.
+The garden never edits reviews or ratings.
+
+</details>
+
 ## Added in the second round
 
 * **Dashboard.** Episode-score distribution is exact: bars are centred on each 0.25 step from 0 to 10, the counts and mean/median are
@@ -91,8 +139,9 @@ table parsing of all 85 rows, category extraction, music file naming, wrapping).
 run.py  start.bat  requirements.txt
 review_helper/   database.py  analysis.py  scoring.py  tablegen.py  wizard.py  reviews.py  scenes.py
                  music.py  arcs.py  renamer.py  pillars.py  config.py  server.py
-web/             index.html  css/app.css  js/ (views/…)  vendor/chart.umd.js
+web/             index.html  css/app.css  js/ (views/…)  vesperglass/  rating-garden/  vendor/chart.umd.js
 data/            pillars.json (migrated from the old script)   settings.json (created on first save)
 tests/           python tests/test_fidelity.py   python tests/test_app.py   (or: pytest)
+                 node --test tests/rating-garden.test.mjs   (Node 22.7+ for garden logic tests)
 legacy/          the original script
 ```

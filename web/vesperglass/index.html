@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#171321">
+<title>Vesperglass — Register</title>
+<link rel="preload" href="panes.webp" as="image">
+<link rel="stylesheet" href="gallery.css">
+</head>
+<body>
+<main id="studio">
+<div id="mobileHead"></div>
+<section id="stage" aria-label="Gallery with ten windows above and below, and eight flanking a balcony with Rodin’s The Thinker on the middle floor">
+  <div id="pan"><div id="scene"></div>
+  <div id="view" role="group" aria-label="Select a window to edit its panes"></div></div>
+  <div id="pager" hidden>
+    <button id="previous" aria-label="Previous gallery"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+    <span id="range"></span>
+    <button id="next" aria-label="Next gallery"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+  </div>
+  <div class="tools">
+    <button id="magnify" aria-label="Enlarge windows" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/><path class="plus" d="M10 7v6"/></svg></button>
+    <button id="motion" aria-label="Pause animation"><svg viewBox="0 0 24 24"></svg></button>
+    <button id="capture" aria-label="Save scene as PNG"><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/></svg></button>
+    <button id="focus" aria-label="Hide editor"><svg viewBox="0 0 24 24"></svg></button>
+  </div>
+</section>
+<section id="dock" aria-label="Window editor">
+<div class="inner">
+  <div class="brand">
+    <svg viewBox="0 0 44 56" fill="none" stroke="#eabc7a" stroke-width="1.5" aria-hidden="true">
+      <path d="M5 51V25Q5 12 22 2Q39 12 39 25V51ZM9 47V25Q9 14 22 7Q35 14 35 25V47Z"/>
+      <path d="M22 26V47M10 25Q22 29 22 40Q22 29 34 25M3 51H41M1 54H43M15 47V38L22 44L29 38V47"/>
+      <path d="M22 11L24 19L31 21L24 23L22 31L20 23L13 21L20 19Z" fill="#ffd384" stroke="none"/>
+      <path d="M11 31L16 35L11 39ZM33 31L28 35L33 39Z" fill="#ed9567" stroke="none"/>
+    </svg>
+    <h1>Vesperglass</h1>
+  </div>
+  <div id="entry">
+    <output id="count" aria-live="polite"></output>
+    <div id="summary"></div>
+    <div id="error" role="alert" class="error"></div>
+  </div>
+  <div id="ordering"><label for="order">Order</label><select id="order"><option value="input">Input order</option><option value="glow">Overall ↓</option></select></div>
+  <div class="actions">
+    <button id="batch">Edit list</button>
+    <button id="refresh" class="primary" title="Replace this gallery with the latest ratings from your review database">Refresh windows</button>
+  </div>
+</div>
+</section>
+</main>
+<div id="tip" role="tooltip" hidden></div>
+<dialog id="windowEditor" aria-labelledby="windowTitle">
+  <div class="dialogHead"><h2 id="windowTitle">Edit window</h2><button class="close" aria-label="Cancel" id="cancel">×</button></div>
+  <div class="identity">
+    <label for="windowName">Show</label><input id="windowName" autocomplete="off" required>
+    <label for="worker">Installment</label><input id="worker" autocomplete="off" placeholder="Unassigned">
+  </div>
+  <div class="designer">
+    <div class="cast" id="cast"><canvas id="preview" width="400" height="1040"></canvas><div id="parts"></div></div>
+    <div>
+      <div id="detail">
+        <canvas aria-hidden="true" id="sealDetail" width="256" height="256"></canvas>
+        <div aria-live="polite"><div class="eyebrow" id="position"></div><h3 id="partName"></h3></div>
+      </div>
+      <div class="eyebrow" id="ratingLabel">Glass rating</div>
+      <div class="options" id="colors"></div>
+      <div class="eyebrow">12 · Overall rating <span id="overall"></span></div><div class="options" id="auras"></div>
+    </div>
+  </div>
+  <div class="draftLine">
+    <label class="eyebrow" for="draft">12 ratings</label>
+    <input id="draft" autocomplete="off" spellcheck="false" aria-describedby="draftError">
+  </div>
+  <div class="error" id="draftError" role="alert"></div>
+  <div class="foot"><button id="remove">Remove</button><button id="shuffle">Shuffle panes</button><button id="save" class="primary">Save changes</button></div>
+</dialog>
+<dialog id="allEditor" aria-labelledby="allTitle">
+  <div class="dialogHead"><h2 id="allTitle">Window list</h2><button class="close" aria-label="Cancel" id="cancelAll">×</button></div>
+  <p>Each window uses a show, an installment and 12 ratings. Use a dash for an unrated pane. Decimals round up. Quote names containing commas. Changes stay in this browser until you refresh from the database.</p>
+  <code class="example">[In/Spectre, Season 1, "7, 8, 8, 7, 9, 9, 10, 8, 9, 7, 5, 7"]</code>
+  <label class="eyebrow" for="rows">Pairs 1–10 from left to right · Main 11 · Overall 12</label>
+  <textarea id="rows" spellcheck="false" aria-describedby="helper batchError"></textarea>
+  <div id="helper"></div><div class="error" id="batchError" role="alert"></div>
+  <div class="foot"><button id="saveList" type="button">Download list</button><button id="applyAll" class="primary">Save list</button></div>
+</dialog>
+<script type="module" src="gallery.js"></script>
+</body>
+</html>

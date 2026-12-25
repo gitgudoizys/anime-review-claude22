@@ -93,6 +93,16 @@ def show():
     return jsonify(a)
 
 
+@app.get("/api/vesperglass")
+def vesperglass():
+    return jsonify(analysis.vesperglass_windows(db()))
+
+
+@app.get("/api/rating-garden")
+def rating_garden():
+    return jsonify(analysis.garden_ratings(db()))
+
+
 @app.get("/api/ratings")
 def ratings():
     return jsonify(scoring.rating_points(db()))

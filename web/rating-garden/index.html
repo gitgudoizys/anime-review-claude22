@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#16251f">
+<title>Rating Garden</title>
+<link rel="stylesheet" href="garden.css">
+</head>
+<body>
+<main>
+<header>
+  <div class="brand"><canvas id="logo" width="32" height="38" aria-hidden="true"></canvas><h1>Rating Garden</h1></div>
+  <div class="toolbar">
+    <button id="refresh" title="Reload official ratings and reset flower positions"><svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/></svg>Refresh garden</button>
+    <button class="square" id="undo" aria-label="Undo" title="Undo"><svg viewBox="0 0 24 24"><path d="M4 11h10a6 6 0 1 1 0 12" transform="translate(0 -3)"/><path d="M9 3 4 8l5 5"/></svg></button>
+    <button class="square" id="redo" aria-label="Redo" title="Redo"><svg viewBox="0 0 24 24"><path d="M20 8H10a6 6 0 1 0 0 12M15 3l5 5-5 5"/></svg></button>
+    <button class="square" id="animate" aria-label="Pause animation"><svg viewBox="0 0 24 24"></svg></button>
+    <button class="square" id="expand" aria-label="View garden only" title="View garden only"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+    <button id="export" class="primary" aria-label="Export PNG" title="Export current plot at 1920 × 1080"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg><span>Export PNG</span></button>
+  </div>
+</header>
+<p id="message" role="status">Loading ratings…</p>
+<div class="layout">
+  <section class="stage" aria-label="Garden">
+    <div class="picture">
+      <canvas id="garden" width="640" height="360" tabindex="0" aria-label="Rating garden. Click a flower to inspect it, or press Enter to inspect flowers."></canvas>
+      <button id="pet" title="Pet the cat" aria-label="Pet the cat"></button>
+      <div class="navigation" id="navigation" hidden>
+        <button id="back" class="plain" aria-label="Previous plot"><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></button>
+        <span id="plot"></span>
+        <button id="forward" class="plain" aria-label="Next plot"><svg viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></svg></button>
+      </div>
+      <button id="leave" class="square" aria-label="Show controls" hidden><svg viewBox="0 0 24 24"><path d="M6 6l12 12m0-12L6 18"/></svg></button>
+    </div>
+    <div class="summary" id="summary">
+      <div class="numbers" aria-live="polite"><span id="total"></span><span class="dot">·</span><span id="average"></span><span id="bedCount"></span></div>
+      <span class="help">Hover or tap to identify a flower. Drag to move it.</span>
+    </div>
+    <div class="beds">
+      <div class="heads"><h2>Flower ratings</h2><span class="grow">Only a perfect 10 grows a Picotee.</span></div>
+      <div id="legend"></div>
+    </div>
+  </section>
+  <aside aria-label="Official ratings">
+    <section class="group">
+      <div class="heads"><h2>Official ratings</h2><output id="showCount"></output></div>
+      <input type="search" id="search" aria-label="Find a show or installment" placeholder="Find a show or installment">
+      <p class="note" id="key"><b>*</b> An S-grade favourite scene brings a bee.</p>
+      <p class="note" id="noResults" hidden>No matching installments.</p>
+      <div id="ratings" aria-label="Show and installment scores"></div>
+    </section>
+    <section class="group">
+      <div class="fieldTitle"><span>Resident bees</span><output id="beeVal"></output></div>
+      <div class="fieldTitle"><label for="sun">Sunbeams</label><output id="sunVal">78%</output></div>
+      <input type="range" id="sun" min="0" max="100" value="78">
+    </section>
+  </aside>
+</div>
+</main>
+<div id="tooltip" role="tooltip" hidden><strong id="tipTitle"></strong><span id="tipText"></span></div>
+<dialog id="picker" aria-label="Installment details">
+  <div class="row">
+    <div><label for="index">Flower </label><input id="index" type="number" min="1"> <span class="small" id="of"></span></div>
+    <button class="plain square" id="close" autofocus aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <h2 id="show"></h2><div id="installment"></div>
+  <div id="inspect">
+    <button class="square" id="prevFlower" aria-label="Previous flower"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+    <div><canvas id="portrait" width="32" height="40"></canvas><h2 id="kind"></h2><div class="note" id="description"></div></div>
+    <button class="square" id="nextFlower" aria-label="Next flower"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+  </div>
+  <div id="details"></div>
+</dialog>
+<script type="module" src="garden.js"></script>
+</body>
+</html>
