@@ -186,6 +186,31 @@ def test_arc_mvps_are_parsed_and_dashboard_numbers_add_up():
     assert all(s["vol"] and s["vol"]["min"] <= s["vol"]["mean"] <= s["vol"]["max"] for s in d["shows"])
 
 
+def test_garden_uses_official_scores_and_keeps_scene_tags():
+    from unittest.mock import patch
+    from review_helper import server
+
+    text = """NAME: Demo
+RATING: 6.5/10
+| Installment | Score | Ratings | Favourite Scenes |
++-------------+-------+---------+------------------+
+| Season 1 | 9.99/10 | 4.0/10 | e1 - 01:05 |
++-------------+-------+---------+------------------+
+| OVA 1 | 10/10 | 7.0/10 | N/A |
++-------------+-------+---------+------------------+
+| Average | 8.3/10 | 5.5/10 | ova1e1 - 01:05 {S-}, s1e1 - 02:11 {A+} |
+"""
+    with patch.object(server, "db") as db:
+        db.return_value.shows = parse_text(text)
+        client = server.app.test_client()
+        assert client.get("/static/rating-garden/index.html").status_code == 200
+        show, = client.get("/api/rating-garden").get_json()
+    assert show["name"] == "Demo"
+    assert [(r["installment"], r["official"]) for r in show["installments"]] == [
+        ("Season 1", 9.99), ("OVA 1", 10)]
+    assert [(s["tag"], s["grade"]) for s in show["scenes"]] == [("ova1", "S-"), ("s1", "A+")]
+
+
 def test_vesperglass_installment_scores_and_pane_order():
     from unittest.mock import patch
     from review_helper import server
