@@ -29,7 +29,7 @@ body{background:var(--bg);color:var(--text);font:14.5px/1.5 var(--sans);-webkit-
 main{overflow:auto;padding:28px 34px 80px;outline:none}
 #app:has(main.gallery){height:100dvh;grid-template-rows:minmax(0,1fr)}
 main.gallery{padding:0;overflow:hidden;min-width:0}
-main.gallery iframe{display:block;border:0;width:100%;height:100%}
+main.gallery iframe:not([hidden]){display:block;border:0;width:100%;height:100%}
 @media(max-width:760px){
   #app:has(main.gallery){grid-template-rows:auto minmax(0,1fr)}
 }

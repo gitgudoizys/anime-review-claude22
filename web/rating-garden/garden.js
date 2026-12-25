@@ -1065,9 +1065,13 @@ async function refresh() {
     $('refresh').removeAttribute('aria-busy');
   }
 }
-$('refresh').onclick = refresh;
-landscape();
-drawIcon($('logo'), 11);
-showPlot(0);
-playback();
-refresh();
+if (window.frameElement) {
+  $('refresh').onclick = refresh;
+  landscape();
+  drawIcon($('logo'), 11);
+  showPlot(0);
+  playback();
+  refresh();
+} else {
+  location.replace('/');
+}
