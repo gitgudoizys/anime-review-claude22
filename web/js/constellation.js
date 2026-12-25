@@ -50,7 +50,10 @@ function build(host, all) {
   clear(host).append(h('h2', {}, 'Watch constellation'));
   if (!stars.length) { host.append(h('div', { class: 'empty' }, 'No watch dates stored yet.')); return; }
 
-  const t0 = Math.min(...stars.map(s => s.t)), t1 = Math.max(...stars.map(s => s.t), t0 + DAY);
+  const first = Math.min(...stars.map(s => s.t)), last = Math.max(...stars.map(s => s.t), first + DAY);
+  const dimmest = Math.min(...stars.map(s => s.x));
+  let t0 = first, t1 = last;                         // the period on screen; it always fills the full height
+  const inPeriod = s => s.t >= t0 && s.t <= t1;
   const r0 = Math.floor(Math.min(...stars.map(s => s.x))), r1 = 10, cm = Math.max(0.5, ...stars.map(s => Math.abs(s.y)));
   const at = s => [(s.x - r0) / (r1 - r0) * 2 - 1, s.y / cm, ((s.t - t0) / (t1 - t0) * 2 - 1) * 2.6];
   const canvas = h('canvas', { class: 'wc-canvas' }), tip = h('div', { class: 'fr-tip' });
@@ -64,25 +67,36 @@ function build(host, all) {
     const k = Math.min(W / 3.2, H / 6.6) * zoom;
     const proj = ([x, y, z]) => {
       const X = x * Math.cos(yaw) - y * Math.sin(yaw), D = x * Math.sin(yaw) + y * Math.cos(yaw), f = 5 / (5 + D * Math.cos(pitch));
-      return [W / 2 + X * k * f, H * 0.46 + panY - (z * Math.cos(pitch) + D * Math.sin(pitch)) * k * f, f];
+      return [W / 2 + X * k * f, H * 0.44 + panY - (z * Math.cos(pitch) + D * Math.sin(pitch)) * k * f, f];
     };
     const seg = (a, b, col, w = 1) => { const p = proj(a), q = proj(b); c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(q[0], q[1]); c.stroke(); };
     const text = (pos, str, align = 'center') => { const p = proj(pos); c.fillStyle = '#8b95b5'; c.font = '10px sans-serif'; c.textAlign = align; c.fillText(str, p[0], p[1]); };
     for (let n = -1; n <= 1.01; n += 0.5) { seg([n, -1, -2.6], [n, 1, -2.6], '#232a42'); seg([-1, n, -2.6], [1, n, -2.6], '#232a42'); text([n, -1.14, -2.6], fmt(r0 + (n + 1) / 2 * (r1 - r0))); }
     text([0, -1.4, -2.6], 'official rating →'); text([1.3, 0, -2.6], 'curvature (arch ← → dip)');
     seg([-1, 1, -2.6], [-1, 1, 2.6], '#37406a');
-    for (let n = 0; n <= 10; n++) { const z = -2.6 + n * 0.52; seg([-1, 1, z], [-0.95, 1, z], '#37406a'); text([-1.08, 1, z], say(t0 + n / 10 * (t1 - t0)).slice(3), 'right'); }
-    lines.forEach(([a, b, col]) => seg(at(a), at(b), col + (col === '#ffffff' ? 'b0' : 'd0'), col === '#ffffff' ? 1.2 : 1.6));
-    pts = stars.map(s => { const [px, py, f] = proj(at(s)); return { s, px, py, r: (1.5 + Math.sqrt(s.eps) * 0.8) * f }; }).sort((a, b) => a.r - b.r);
+    for (let n = 0; n <= 10; n++) { const z = -2.6 + n * 0.52; seg([-1, 1, z], [-0.95, 1, z], '#37406a'); text([-1.08, 1, z], (t1 - t0 < 120 * DAY ? say(t0 + n / 10 * (t1 - t0), false) : say(t0 + n / 10 * (t1 - t0)).slice(3)), 'right'); }
+    lines.forEach(([a, b, col]) => {
+      const [lo, hi] = a.t <= b.t ? [a, b] : [b, a];
+      if (hi.t < t0 || lo.t > t1) return;
+      if (col !== '#ffffff' && !inPeriod(a) && !inPeriod(b)) return;   // no stray threads just passing through
+      const cut = t => { const k = hi.t === lo.t ? 0 : (t - lo.t) / (hi.t - lo.t); return { x: lo.x + (hi.x - lo.x) * k, y: lo.y + (hi.y - lo.y) * k, t }; };   // clip to the period
+      seg(at(cut(Math.max(lo.t, t0))), at(cut(Math.min(hi.t, t1))), col + (col === '#ffffff' ? 'b0' : 'd0'), col === '#ffffff' ? 1.2 : 1.6);
+    });
+    pts = stars.filter(inPeriod).map(s => { const [px, py, f] = proj(at(s)); return { s, px, py, r: (1.5 + Math.sqrt(s.eps) * 0.8) * f }; }).sort((a, b) => a.r - b.r);
+    if (!pts.length) { c.fillStyle = '#8b95b5'; c.font = '14px sans-serif'; c.textAlign = 'center'; c.fillText('Nothing watched in this period', W / 2, H / 2); }
     pts.forEach(p => {
       const on = p.s.key === lit || p.s === hover, col = p.s.gold ? '#f5c542' : '#dbe7ff';
-      // glow grows smoothly with the rating and peaks at 10
-      const g = Math.max(0, Math.min(1, (p.s.x - 2) / 8)) ** 3, R = p.r * (1.5 + 4 * g);
-      const halo = c.createRadialGradient(p.px, p.py, 0, p.px, p.py, R);
-      halo.addColorStop(0, col + Math.round(40 + 190 * g).toString(16).padStart(2, '0')); halo.addColorStop(1, col + '00');
-      c.fillStyle = halo; c.beginPath(); c.arc(p.px, p.py, R, 0, 7); c.fill();
+      // glow only from 9 up (10/10 gets its own, stronger one); brightness dims with the rating
+      const x = p.s.x, was = v => ((v - 2) / 8) ** 3;
+      const g = x >= 10 ? was(8.6) : x >= 9 ? was(7.35) + Math.min(1, (x - 9) / 0.99) * (was(7.7) - was(7.35)) : 0;
+      if (g) {
+        const R = p.r * (1.5 + 4 * g), halo = c.createRadialGradient(p.px, p.py, 0, p.px, p.py, R);
+        halo.addColorStop(0, col + Math.round(40 + 190 * g).toString(16).padStart(2, '0')); halo.addColorStop(1, col + '00');
+        c.fillStyle = halo; c.beginPath(); c.arc(p.px, p.py, R, 0, 7); c.fill();
+      }
+      c.globalAlpha = on ? 1 : 0.18 + 0.82 * Math.max(0, (x - dimmest) / (10 - dimmest || 1)) ** 1.5;
       c.shadowColor = col; c.shadowBlur = (on ? 14 : 0) + 30 * g * dpr; c.fillStyle = col;
-      c.beginPath(); c.arc(p.px, p.py, p.r * (on ? 1.5 : 1), 0, 7); c.fill(); c.shadowBlur = 0;
+      c.beginPath(); c.arc(p.px, p.py, p.r * (on ? 1.5 : 1), 0, 7); c.fill(); c.shadowBlur = 0; c.globalAlpha = 1;
     });
   }
   canvas.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; moved = false; canvas.setPointerCapture(e.pointerId); });
@@ -107,18 +121,39 @@ function build(host, all) {
   const full = h('button', { class: 'wc-full', onClick: () => document.fullscreenElement ? document.exitFullscreen() : full.closest('.wc').requestFullscreen() }, '⛶ Full screen');
 
   // calendar: oldest first, grouped by month, so "what came next" reads downwards
-  let month = '';
-  const calendar = h('div', { class: 'wc-side' }, h('h3', {}, 'Watch calendar'), log.sort((a, b) => a.t - b.t).flatMap(e => {
-    const m = new Date(e.t).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-    const head = m !== month ? h('div', { class: 'wc-month' }, month = m) : null;
-    return [head, h('div', { class: 'wc-entry' + (e.gold ? ' gold' : ''), onClick: () => open(e), onMouseenter: () => { lit = e.key; draw(); }, onMouseleave: () => { lit = null; draw(); } },
-      h('span', {}, say(e.t, false) + (e.end && e.end !== e.t ? ' – ' + say(e.end, false) : '')), h('b', {}, e.name), h('small', {}, e.gold ? 'earlier watch' : `${e.eps} eps`))];
-  }));
+  const calendar = h('div', { class: 'wc-side' });
+  log.sort((a, b) => a.t - b.t);
+  function fillCalendar() {
+    let month = '';
+    clear(calendar).append(h('h3', {}, 'Watch calendar'), ...log.filter(e => e.t <= t1 && (e.end ?? e.t) >= t0).flatMap(e => {
+      const m = new Date(e.t).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+      const head = m !== month ? h('div', { class: 'wc-month' }, month = m) : null;
+      return [head, h('div', { class: 'wc-entry' + (e.gold ? ' gold' : ''), onClick: () => open(e), onMouseenter: () => { lit = e.key; draw(); }, onMouseleave: () => { lit = null; draw(); } },
+        h('span', {}, say(e.t, false) + (e.end && e.end !== e.t ? ' – ' + say(e.end, false) : '')), h('b', {}, e.name), h('small', {}, e.gold ? 'earlier watch' : `${e.eps} eps`))].filter(Boolean);
+    }));
+  }
+  fillCalendar();
+  const months = [];
+  for (let d = new Date(first); ; ) {
+    const y = d.getUTCFullYear(), m = d.getUTCMonth(); if (Date.UTC(y, m, 1) > last) break;
+    months.push({ from: Date.UTC(y, m, 1), to: Date.UTC(y, m + 1, 0), label: d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }) });
+    d = new Date(Date.UTC(y, m + 1, 1));
+  }
+  const choose = () => h('select', { style: { width: 'auto' }, onChange: e => apply(e.target) }, months.map((m, k) => h('option', { value: String(k) }, m.label)));
+  const from = choose(), to = choose(); to.value = String(months.length - 1);
+  function apply(changed) {
+    if (+from.value > +to.value) (changed === from ? to : from).value = changed.value;
+    const whole = +from.value === 0 && +to.value === months.length - 1;
+    t0 = whole ? first : months[+from.value].from; t1 = whole ? last : months[+to.value].to;
+    zoom = 1; panY = 0; hover = null; fillCalendar(); draw();
+  }
+  const period = h('div', { class: 'row mb', style: { gap: '8px' } }, 'From', from, 'to', to,
+    h('button', { class: 'ghost small', onClick: () => { from.value = '0'; to.value = String(months.length - 1); apply(from); } }, 'All time'));
   const tiers = {}; verdicts.forEach(v => (tiers[v.label] ||= []).push(v));
   const tierlist = h('div', { class: 'wc-side' }, h('h3', {}, 'Rewatchability'),
     verdicts.length ? Object.entries(tiers).sort((a, b) => Math.max(...b[1].map(v => v.f ?? 0)) - Math.max(...a[1].map(v => v.f ?? 0))).map(([label, list]) =>
       h('div', { class: 'wc-tier' }, h('b', {}, label), list.map(v => h('div', { class: 'wc-chip', onClick: () => open(v) }, v.name + (v.f != null ? ` (${fmt(v.f)})` : '')))))
       : h('div', { class: 'small muted' }, 'No verdicts stored yet.'));
-  host.append(h('p', { class: 'small muted' }, `Drag to rotate, scroll to zoom, Shift-drag to move up and down. The higher the rating, the stronger the glow. Bigger star = more episodes · white = start to finish · green = same show within ${SAME_WATCH} days · gold = an earlier watch.` + (undated ? ` ${undated} installments have no dates.` : '')),
+  host.append(period, h('p', { class: 'small muted' }, `Drag to rotate, scroll to zoom, Shift-drag to move up and down. Brighter = higher rating; only 9+ glows. Bigger star = more episodes · white = start to finish · green = same show within ${SAME_WATCH} days · gold = an earlier watch.` + (undated ? ` ${undated} installments have no dates.` : '')),
     h('div', { class: 'wc' }, calendar, h('div', { class: 'wc-stage' }, canvas, tip, full), tierlist));
 }

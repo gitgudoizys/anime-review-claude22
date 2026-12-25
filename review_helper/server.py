@@ -71,7 +71,10 @@ def set_config():
 # ---------------------------------------------------------------- library
 @app.get("/api/dashboard")
 def dashboard():
-    return jsonify(analysis.dashboard(db()))
+    from . import music_cache
+    data = analysis.dashboard(db())
+    music_cache.add_scores(data["shows"])
+    return jsonify(data)
 
 
 @app.get("/api/shows")
@@ -227,7 +230,7 @@ def template():
     start, count, songs = int(a.get("start", 0)), int(a.get("count", 12)), int(a.get("songs", 0))
     names = [n for n in a.get("names", "").split("|") if n]
     ep = "\n".join(f"{{{k + 1}}} \nmvp{start + k + 1}: \nasps{start + k + 1}: " for k in range(count))
-    head = "=== {} ===\nMain: \nStory / Plot: \nNon-Plot: \nHumor: \nFan-service Toleration: \nDialogue: \nWorld-building: \nCharacters: \nVisuals: \nSound: \nEnjoyment: "
+    head = "=== {} ===\nStory / Plot: \nNon-plot: \nDialogue: \nWorld-building: \nCharacters: \nHumor: \nFan-service Toleration: \nVisuals: \nSound: \nEnjoyment: \nMain: "
     labels = [n if re.match(r"^(Season|Movie|OVA) \d+$", n) else "Season X" for n in names] or ["Season 1"]
     return jsonify(episodes=ep, average="\n\n".join(head.format(n) for n in labels),
                    songs="\n".join(f"{i + 1} - " for i in range(songs)))

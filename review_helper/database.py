@@ -16,7 +16,7 @@ HEADERS = ["Installment", "Score", "Episodes", "Ratings", "Arcs", "9+ Episodes",
 SPACE_JOINED = {"Installment", "Score", "Episodes", "Ratings", "9+ Episodes", "10/10 Episodes", "Favourite Scenes"}
 EPISODE_MARK = re.compile(r"^\{\d+\}")
 CATEGORY_LINE = re.compile(
-    r"^(===|(?:Main|Story / Plot|Non-Plot|Humor|Fan-service Toleration|Dialogue|World-building|"
+    r"^(===|(?:Main|Story / Plot|Non-[Pp]lot|Humou?r|Fan-service Toleration|Dialogue|World-building|"
     r"Characters|Visuals|Sound|Enjoyment):\s*[\d.]+\s*/\s*10)")
 
 

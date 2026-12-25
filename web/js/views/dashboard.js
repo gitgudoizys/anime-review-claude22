@@ -163,7 +163,7 @@ export async function dashboard(root) {
   bias.style.height = '340px';
 
   // ---- music lollipops
-  const withMusic = d.shows.filter(s => s.music_pct != null).sort((a, b) => b.music_pct - a.music_pct);
+  const withMusic = d.shows.filter(s => s.music_total >= 3 && s.music_score != null).sort((a, b) => b.music_score - a.music_score);
   const maxTotal = Math.max(...withMusic.map(s => s.music_total || 1), 1);
   let allMusic = false; const lolliHost = h('div', {});
   const drawLolli = () => {
@@ -174,7 +174,7 @@ export async function dashboard(root) {
       const col = `hsl(${330 - pct * 1.4} 80% 62%)`;
       const fill = h('i', { class: 'fill', style: { background: `linear-gradient(90deg, hsl(330 80% 62%), ${col})` } }), knob = h('i', { class: 'knob', style: { width: r * 2 + 'px', height: r * 2 + 'px', background: col } });
       lolliHost.append(h('div', { class: 'lolli', title: `${s.title}: ${s.music_worthy ?? '?'} of ${s.music_total ?? '?'} tracks worthy`, onClick: () => open(s.name) },
-        h('span', { class: 'nm' }, s.title), h('div', { class: 'rail' }, fill, knob), h('small', {}, `${s.music_worthy ?? '?'}/${s.music_total ?? '?'} · ${fmt(pct, 0)}%`)));
+        h('span', { class: 'nm' }, s.title), h('div', { class: 'rail' }, fill, knob), h('small', {}, `${s.music_worthy ?? '?'}/${s.music_total ?? '?'} · ${fmt(pct, 0)}% · S ${fmt(s.music_score)}`)));
       requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.width = pct + '%'; knob.style.left = pct + '%'; }));
     });
     if (withMusic.length > 10) lolliHost.append(h('button', { class: 'small ghost mt', onClick: () => { allMusic = !allMusic; drawLolli(); } }, allMusic ? 'Show fewer' : `Show all ${withMusic.length}`));
@@ -182,13 +182,13 @@ export async function dashboard(root) {
 
   // ---- new index graphs: 9+ %, bingeability, rewatchability
   const nines = d.shows.filter(s => s.nine_pct != null).sort((a, b) => b.nine_pct - a.nine_pct);
-  const rowH = Math.max(260, nines.length * 17 + 60);
   // One bar per show, two colours stacked: green = 9+ (not a 10), golden = 10/10. Shininess is a
   // spectrum, not a switch: it ramps up continuously with the percentage and is at its fullest from
   // 44% of 9+ episodes (22% of 10/10s) — lower percentages keep a fainter shine and dimmer hue.
   const shine = (p, full) => Math.max(0, Math.min(1, p / full));
   const goldCol = (p) => `hsl(45 ${Math.round(38 + shine(p, 22) * 58)}% ${Math.round(42 + shine(p, 22) * 16)}%)`;
   const greenCol = (p) => `hsl(145 ${Math.round(30 + shine(p, 44) * 42)}% ${Math.round(35 + shine(p, 44) * 11)}%)`;
+  const makeNines = (nines) => {
   const nineShine = nines.map(s => ({ green: shine(s.nine_pct ?? 0, 44), gold: shine(s.ten_pct ?? 0, 22) }));
   const nineGlow = { id: 'nineGlow', afterDatasetsDraw(chart, _a, o) {
     if (!o || !o.shine) return;
@@ -215,7 +215,7 @@ export async function dashboard(root) {
   } };
   // these three charts share a narrow 3-column grid: tick labels are truncated so long titles never
   //  spill past the left edge (the tooltip still shows the full title from data.labels)
-  const tickTrunc = (list) => ({ autoSkip: false, font: { size: 10.5 }, callback: (_v, i) => { const t = list[i].title; return t.length > 26 ? t.slice(0, 25) + '…' : t; } });
+  const tickTrunc = (list) => ({ autoSkip: false, font: { size: 10.5 }, callback: (_v, i) => { if (list[i].tick) return list[i].tick; const t = list[i].title; return t.length > 26 ? t.slice(0, 25) + '…' : t; } });
   const nineBox = chartBox(() => ({
     type: 'bar',
     plugins: [nineGlow],
@@ -228,7 +228,17 @@ export async function dashboard(root) {
       plugins: { nineGlow: { shine: nineShine }, legend: { position: 'bottom' },
         tooltip: { callbacks: { label: i => `${i.dataset.label}: ${fmt(i.parsed.x, 1)}%`, footer: its => its.length ? `9+ in total: ${fmt(nines[its[0].dataIndex].nine_pct, 1)}% of episodes` : '' } } } },
   }));
-  nineBox.style.height = rowH + 'px';
+  nineBox.style.height = Math.max(260, nines.length * 17 + 60) + 'px';
+  return nineBox;
+  };
+  const byInstallment = d.installments.filter(i => i.nine_pct != null).map(i => ({ name: i.show, title: `${i.title} · ${i.installment}`, nine_pct: i.nine_pct, ten_pct: i.ten_pct,
+    tick: `${i.title.length > 18 ? i.title.slice(0, 17) + '…' : i.title} · ${i.installment.replace('Season ', 'S')}` })).sort((a, b) => b.nine_pct - a.nine_pct);
+  const nineHost = h('div', {});
+  const drawNines = (mode) => clear(nineHost).append(
+    h('div', { class: 'row', style: { gap: '6px', marginBottom: '8px' } }, [['show', 'By show'], ['inst', 'By installment']].map(([k, l]) =>
+      h('button', { class: 'chip' + (k === mode ? ' on' : ''), onClick: () => drawNines(k) }, l))),
+    makeNines(mode === 'show' ? nines : byInstallment));
+  drawNines('show');
 
 
   const REW_COLORS = { none: '#64748b', low: '#f87171', moderate: '#fbbf24', high: '#4ade80', 'extremely high': '#22d3ee', infinite: '#c084fc' };
@@ -244,9 +254,9 @@ export async function dashboard(root) {
         card('Rating habits', 'official vs. episode average', bias),
         card('Episode scores', 'exact distribution, 0 → 10', h('div', { class: 'row small mb' }, stepSel, h('label', { class: 'chk' }, dropChk, 'include dropped shows')), distHost))),
     h('div', { class: 'grid g2 mt' }, card('Volatility', 'click a dot to set the ± boundary', metronome), card('Pace vs. rating', 'do you rate binges higher?', paceChart)),
-    h('div', { class: 'grid g2 mt' }, card('9+ episodes', '', nineBox), markovCard(d.shows)),
+    h('div', { class: 'grid g2 mt' }, card('Percentage of 9+ and 10/10 Episodes across all shows.', '', nineHost), markovCard(d.shows)),
     h('div', { class: 'grid g2 mt' },
-      card('Music worth hearing', 'share of a soundtrack you rated 7+ · dot size = number of tracks', lolliHost),
+      card('Music worth hearing', 'sorted by S = worthy share × tracks^0.35 · dot size = number of tracks', lolliHost),
       card('Most-credited composers', '2+ mentions', d.composers.length
         ? h('table', { class: 't' }, d.composers.map(c => h('tr', {}, h('td', {}, c.name), h('td', { class: 'muted' }, `${c.count}×`))))
         : h('div', { class: 'empty' }, 'No composer is credited twice yet.')))));

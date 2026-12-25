@@ -20,6 +20,10 @@ def load() -> dict:
             data = json.loads(FILE.read_text(encoding="utf-8"))
             data.setdefault("tags", dict(DEFAULT_TAGS))
             data.setdefault("map", {})
+            fix = {"Non-Plot": "Non-plot", "Humour": "Humor"}
+            for seasons in data["map"].values():
+                for k, m in seasons.items():
+                    seasons[k] = {fix.get(c, c): t for c, t in m.items()}
             return data
         except ValueError:
             pass

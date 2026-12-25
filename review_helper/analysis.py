@@ -5,9 +5,9 @@ from collections import Counter, defaultdict
 
 from .database import Database, Row, Show
 
-CATEGORIES = ["Main", "Story / Plot", "Non-Plot", "Humor", "Fan-service Toleration",
-              "Dialogue", "World-building", "Characters", "Visuals", "Sound", "Enjoyment"]
-_CAT_ALT = "|".join(re.escape(c) for c in CATEGORIES)
+CATEGORIES = ["Story / Plot", "Non-plot", "Dialogue", "World-building", "Characters", "Humor", "Fan-service Toleration", "Visuals", "Sound", "Enjoyment", "Main"]
+_cat_re = lambda c: "Humou?r" if c == "Humor" else re.escape(c)
+_CAT_ALT = "|".join(_cat_re(c) for c in CATEGORIES)
 _SECTION = re.compile(r"===\s*((?:Season|Movie|OVA)\s+\d+)\s*===")
 
 
@@ -96,7 +96,7 @@ def parse_categories(text: str) -> dict:
         label, body = re.sub(r"\s+", " ", parts[i]).strip(), parts[i + 1]
         cats = {}
         for cat in CATEGORIES:
-            m = re.search(rf"(?<![\w/-]){re.escape(cat)}:\s*([\d.]+)\s*/\s*10(.*?)(?=(?:{_CAT_ALT}):|$)", body, re.S | re.I)
+            m = re.search(rf"(?<![\w/-]){_cat_re(cat)}:\s*([\d.]+)\s*/\s*10(.*?)(?=(?:{_CAT_ALT}):|$)", body, re.S | re.I)
             if m:
                 cats[cat] = {"score": float(m.group(1)), "text": m.group(2).strip()}
         out[label] = cats
@@ -277,7 +277,9 @@ def dashboard(db: Database) -> dict:
                            "rewatch_label": hist.get("rewatch_label"), "rewatch_factor": hist.get("rewatch_factor")})
         for i in a["installments"]:
             d["installments"].append({"show": a["name"], "title": a["title"], "installment": i["installment"], "official": i["score"],
-                                      "avg": i["avg"], "episodes": i["episodes"], "deviation": i["deviation"]})
+                                      "nine_pct": round(100 * sum(x >= 9 for x in i["scores"]) / len(i["scores"]), 2) if i["scores"] else None,
+                                      "ten_pct": round(100 * sum(x >= 10 for x in i["scores"]) / len(i["scores"]), 2) if i["scores"] else None,
+                                      "avg": i["avg"], "episodes_per_day": i["history"].get("episodes_per_day"), "episodes": i["episodes"], "deviation": i["deviation"]})
             d["episode_scores"].extend([sc, 1 if a["dropped"] else 0] for sc in i["scores"])
             for t in i.get("tracks", []):
                 d["tracks"].append({"show": a["name"], "installment": i["installment"], **t})

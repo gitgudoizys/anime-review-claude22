@@ -247,7 +247,7 @@ mark.hl{background:color-mix(in srgb,var(--warn) 45%,transparent);color:inherit;
 .wc-entry span,.wc-entry small{color:var(--faint);font-size:10.5px}.wc-entry.gold{border-color:#f5c542}.wc-entry.gold b{color:#d9a406}
 .wc-tier{margin-bottom:10px}.wc-chip{margin-top:4px;padding:4px 8px;border:1px solid var(--border);border-radius:8px;cursor:pointer}
 
-.mk-grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px;text-align:center;font:11px var(--mono)}.mk-grid>*{padding:5px 0;border-radius:6px}
+.mk-grid{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:3px;text-align:center;font:11px var(--mono)}.mk-grid>*{padding:5px 0;border-radius:6px}
 .mk-row{display:grid;grid-template-columns:46px 1fr 48px 48px;gap:8px;align-items:center;font:11px var(--mono);margin-bottom:5px}
 .mk-base{height:3px;margin-top:3px}.mk-base i{display:block;height:100%;background:var(--muted);border-radius:2px}
 .wc-full{position:absolute;top:8px;right:8px;font-size:12px}
