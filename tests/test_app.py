@@ -147,11 +147,11 @@ def test_tally_text_matches_the_old_console_format():
     r = analyze_reviews([text], [0, 2], ["Season 1"], "Yahari Ore no Seishun Rabukome wa Machiggateiru")
     expected = """* Yahari Ore no Seishun Rabukome wa Machiggateiru
 Season 1 (episodes 1 to 2):
- Episode   | main   | sp   | np   | humor   | fs   | dia   | wb   | char   | vis   | sound   | enj
------------+--------+------+------+---------+------+-------+------+--------+-------+---------+-------
- asps1     | /1     | /1   | 1/   | 2/      | /    | 2/1   | /    | 1/     | 1/1   | /       | 1/
- asps2     | /      | /    | 1/   | 1/      | /    | 2/    | /    | 1/     | /     | 2/      | /
- OVR       | /1     | /1   | 2/   | 3/      | /    | 4/1   | /    | 2/     | 1/1   | 2/      | 1/"""
+ Episode   | sp   | np   | dia   | wb   | char   | humor   | sound   | vis   | fs   | enj   | main
+-----------+------+------+-------+------+--------+---------+---------+-------+------+-------+--------
+ asps1     | /1   | 1/   | 2/1   | /    | 1/     | 2/      | /       | 1/1   | /    | 1/    | /1
+ asps2     | /    | 1/   | 2/    | /    | 1/     | 1/      | 2/      | /     | /    | /     | /
+ OVR       | /1   | 2/   | 4/1   | /    | 2/     | 3/      | 2/      | 1/1   | /    | 1/    | /1"""
     assert r["full_text"] == expected
 
 

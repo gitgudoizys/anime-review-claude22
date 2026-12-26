@@ -47,12 +47,11 @@ export function wizard(root) {
   ensureLen();
   const stepper = h('div', { class: 'stepper' });
   const body = h('div', {});
-  const foot = h('div', { class: 'footnav' });
   const banner = h('div', {});
   root.append(h('div', { class: 'page fade' }, h('div', { class: 'row between' }, h('div', {}, h('h1', {}, 'New review'),
     h('p', { class: 'sub' }, 'The whole old questionnaire on one screen at a time. Everything is saved as a draft while you type.')),
     h('button', { class: 'ghost small', onClick: () => { if (confirm('Throw away this draft and start a new review?')) ctx.restart(); } }, 'Start fresh')),
-    banner, stepper, body, foot));
+    banner, stepper, body));
   if (!fresh) banner.append(h('div', { class: 'alert ok mb' }, `Draft restored${S.name ? ': ' + S.name : ''}. Continue where you left off.`));
 
   const go = async (k) => {
@@ -61,16 +60,12 @@ export function wizard(root) {
     if (S.step > 0) await refreshStructure();
     ensureLen(); drawStepper(); clear(body);
     await STEP_FNS[S.step](body);
-    drawFoot(); window.scrollTo?.(0, 0); $('#main').scrollTop = 0;
+    window.scrollTo?.(0, 0); $('#main').scrollTop = 0;
     const first = $('[data-autofocus]', body) || $('input:not([type=checkbox]),textarea', body); first?.focus();
   };
   ctx.go = go;
   ctx.restart = () => { localStorage.removeItem(KEY); S = blank(); struct = { names: [], stats: [] }; go(0); };
   const drawStepper = () => clear(stepper).append(...STEPS.map((t, i) => h('div', { class: 'step' + (i === S.step ? ' on' : '') + (i < S.step ? ' done' : ''), onClick: () => go(i) }, h('i', {}, i < S.step ? '✓' : i + 1), t)));
-  const drawFoot = () => clear(foot).append(
-    h('button', { disabled: S.step === 0, onClick: () => go(S.step - 1) }, '← Back ', h('span', { class: 'kbd' }, 'Alt ←')),
-    h('span', { class: 'small muted' }, 'Enter = next field · ', h('span', { class: 'kbd' }, 'Ctrl'), '+', h('span', { class: 'kbd' }, 'Enter'), ' = next step'),
-    S.step < STEPS.length - 1 ? h('button', { class: 'primary', onClick: () => go(S.step + 1) }, 'Next → ') : h('span'));
   const keys = (e) => {
     if ((e.ctrlKey && e.key === 'Enter') || (e.altKey && e.key === 'ArrowRight')) { e.preventDefault(); go(S.step + 1); }
     else if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); go(S.step - 1); }

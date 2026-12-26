@@ -1,6 +1,8 @@
 import { h, clear, scoreColor, fmt } from '../ui.js';
 import { get } from '../api.js';
 import { watchConstellation } from '../constellation.js';
+import { aspsCard } from '../asps.js';
+import { droppedCards } from '../dropped.js';
 import { markovCard } from '../markov.js';
 import { chartBox, ratingHistChart, CAT_SHORT, pal } from '../charts.js';
 import { statCard, card, showCard, loading, bingeLevel, BINGE_COLORS } from './common.js';
@@ -52,7 +54,7 @@ export async function dashboard(root, openGallery) {
       { type: 'line', label: 'official = average', data: [{ x: 2, y: 2 }, { x: 10, y: 10 }], borderColor: '#888', borderDash: [5, 5], pointRadius: 0, borderWidth: 1 }] },
     options: { animation: { duration: 750 },
       interaction: { mode: 'nearest', intersect: true },
-      scales: { x: { min: 2, max: 10, title: { display: true, text: 'Average of episode scores' } }, y: { min: 2, max: 10, title: { display: true, text: 'Official score you gave' } } },
+      scales: { x: { min: 1.5, max: 10.5, afterBuildTicks: a => { a.ticks = [2, 4, 6, 8, 10].map(value => ({ value })); }, title: { display: true, text: 'Average of episode scores' } }, y: { min: 1.5, max: 10.5, afterBuildTicks: a => { a.ticks = [2, 4, 6, 8, 10].map(value => ({ value })); }, title: { display: true, text: 'Official score you gave' } } },
       onClick: (_e, els, chart) => {
         const el = els.find(x => x.datasetIndex === 0);
         if (!el) { pinned = null; detail.style.display = 'none'; return; }
@@ -263,12 +265,13 @@ export async function dashboard(root, openGallery) {
         card('Episode scores', 'exact distribution, 0 → 10', h('div', { class: 'row small mb' }, stepSel, h('label', { class: 'chk' }, dropChk, 'include dropped shows')), distHost))),
     h('div', { class: 'grid g2 mt' }, card('Volatility', 'click a dot to set the ± boundary', metronome), card('Pace vs. rating', 'do you rate binges higher?', paceChart)),
     h('div', { class: 'grid g2 mt' }, card('Percentage of 9+ and 10/10 Episodes across all shows.', '', nineHost), markovCard(d.shows)),
+    h('div', { class: 'grid g2 mt' }, droppedCards(d.shows)),
     h('div', { class: 'grid g2 mt' },
       card('Music worth hearing', 'sorted by S = worthy share × tracks^0.35 · dot size = number of tracks', lolliHost),
       card('Most-credited composers', '2+ mentions', d.composers.length
         ? h('table', { class: 't' }, d.composers.map(c => h('tr', {}, h('td', {}, c.name), h('td', { class: 'muted' }, `${c.count}×`))))
         : h('div', { class: 'empty' }, 'No composer is credited twice yet.')))));
-  root.lastElementChild.append(watchConstellation(d.shows));
+  root.lastElementChild.append(watchConstellation(d.shows), aspsCard());
   drawDist(); drawLolli();
 }
 

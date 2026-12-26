@@ -79,15 +79,16 @@ export function fluidRadar(sets, { onToggle } = {}) {
 }
 
 /** primary: {cat: {score, text}}. overlays: [{name, color, scores, texts}]. extra(cat) -> {dot, tag} */
-export function breakdown(primary, overlays = [], extra) {
+export function breakdown(primary, overlays = [], extra, self) {
+  const who = (name, color) => h('div', { class: 'small', style: { color, fontWeight: 700 } }, name);
   return h('div', { class: 'bd' }, CATEGORIES.filter(c => primary[c]).map(c => {
     const { score, text } = primary[c], x = extra?.(c) || {};
     const cmp = overlays.filter(o => o.scores[c] != null).map(o => {
       const d = +(score - o.scores[c]).toFixed(2);
       return { ...o, v: o.scores[c], d, cls: Math.abs(d) <= .5 ? 'yellow' : d > 0 ? 'green' : 'red' };
     });
-    const texts = [text ? h('div', { class: 'ep-text' }, text) : null,
-      ...overlays.filter(o => o.texts[c]).map(o => h('div', {}, h('div', { class: 'small muted' }, `Overlay — ${o.name}`), h('div', { class: 'ep-text' }, o.texts[c])))].filter(Boolean);
+    const texts = [text ? h('div', {}, self ? who(self.name, self.color) : null, h('div', { class: 'ep-text' }, text)) : null,
+      ...overlays.filter(o => o.texts[c]).map(o => h('div', {}, who(o.name, o.color), h('div', { class: 'ep-text' }, o.texts[c])))].filter(Boolean);
     return h('div', { class: 'bd-item' },
       h('div', { class: 'bd-row' },
         h('span', {}, x.dot, c),

@@ -2,6 +2,7 @@ import { h, clear, scoreColor, scorePill, fmt } from '../ui.js';
 import { get, post } from '../api.js';
 import { chartBox, episodeChart, overlayEpisodeChart, musicChart, destroyCharts, pal, CATEGORIES, nameColors } from '../charts.js';
 import { fluidRadar, breakdown } from '../radar.js';
+import { aspsForShow } from '../asps.js';
 import { card, collapsible, bingeMeter, loading } from './common.js';
 import { gradeRank, gradeColor, gradeStyle, tagToInstallment } from '../grades.js';
 import { episodeView } from '../epgraphs/index.js';
@@ -40,7 +41,7 @@ export async function showView(root, name) {
   const share = f => scores.length ? +(scores.filter(f).length / scores.length * 100).toFixed(1) : 0;
   const z = share(s => s >= 9 && s < 10), v = share(s => s >= 10);
   const square = (label, value, color) => h('div', { class: 'sq' }, h('b', { style: { color: color || 'var(--text)' } }, value), h('span', {}, label));
-  root.append(h('div', { class: 'page fade' },
+  const page = h('div', { class: 'page fade' },
     h('div', { class: 'row between' }, h('a', { href: '#/library', class: 'muted' }, '← Library')),
     h('div', { class: 'row between', style: { margin: '6px 0 8px' } }, h('div', { class: 'row', style: { gap: '12px' } }, h('h1', { style: { margin: 0 } }, a.title), a.dropped ? h('span', { class: 'pill dropped' }, 'dropped') : null),
       h('div', { class: 'row', style: { gap: '10px' } }, square('official', a.rating != null ? fmt(a.rating) : '–'),
@@ -50,7 +51,9 @@ export async function showView(root, name) {
         h('div', { class: 'win' }, 'Episodes: ', h('b', {}, avg.episodes ?? scores.length)),
         h('div', { class: 'win' }, '9+ Density: ', h('b', { style: { color: z ? 'var(--good)' : 'var(--faint)' } }, z + '%'), ' / ',
           h('b', { style: { color: v ? '#f5c542' : 'var(--faint)' } }, v + '%')))),
-    tabs, body));
+    tabs, body);
+  root.append(page);
+  aspsForShow(page, a.name);
   drawTabs();
 
   function episodeCells(cur) {
@@ -243,7 +246,7 @@ function categoriesCard(a, cats, { sel, insts, all, catOverlays }) {
           const t = tagSel.value || null; await post('pillars', { show: a.name, season: s, category: c, tag: t }); dot.style.background = t ? tags.tags[t].color : 'var(--surface3)'; } },
           h('option', { value: '' }, '— no tag'), Object.entries(tags.tags).filter(([k]) => !k.startsWith('custom') || k === curTag).map(([k, t]) => h('option', { value: k, selected: k === curTag }, t.label === 'custom' ? 'custom colour' : t.label)));
         return { dot, tag: h('div', { class: 'row', style: { margin: '6px 0' } }, h('span', { class: 'small muted' }, 'Tag:'), tagSel) };
-      }));
+      }, { name: `${a.title} · ${s}`, color: pal(i) }));
     });
   }
   renderChips(); renderRows();

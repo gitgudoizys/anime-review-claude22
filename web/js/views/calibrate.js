@@ -1,7 +1,8 @@
 import { h, clear, fmt, scorePill, scoreColor, enterNext, field } from '../ui.js';
 import { get } from '../api.js';
 import { chartBox, CATEGORIES, pal, destroyCharts } from '../charts.js';
-import { fluidRadar, breakdown } from '../radar.js';
+import { fluidRadar } from '../radar.js';
+import { tugow } from '../tugow.js';
 import { closePanel } from '../components.js';
 import { DotPlot } from '../dotplot.js';
 import { card, loading } from './common.js';
@@ -82,6 +83,8 @@ async function ladderTab(body) {
 }
 
 // ------------------------------------------------------------------ compare shows (any subset of seasons)
+let towPick = null;   // which pick holds the left end of the ropes
+
 function compareTab(body, shows) {
   const entries = []; let uid = 0; const cache = {};
   const out = h('div', { class: 'mt' });
@@ -125,20 +128,27 @@ function compareTab(body, shows) {
           const t = Object.entries(cats).filter(([lab, v]) => (isAll(e) || names.has(lab)) && v[c]?.text).map(([lab, v]) => `${lab}: ${v[c].text}`);
           if (t.length) texts[c] = t.join('\n\n');
         });
-        radarSets.push({ label: label(e), values: vals, color: color(e), texts });
+        const parts = {};
+        CATEGORIES.forEach(c => { parts[c] = Object.entries(cats).filter(([lab, v]) => (isAll(e) || names.has(lab)) && v[c]?.text).map(([lab, v]) => [lab, v[c].text]); });
+        radarSets.push({ title: e.data.title, parts, label: label(e), short: isAll(e) ? e.data.title : chosen(e).map(i => i.installment).join(' + '), values: vals, color: color(e), texts });
       } else noCats.push(label(e));
     });
     const rows = h('div', { class: 'col', style: { minWidth: '0' } });
     const radar = radarSets.length ? fluidRadar(radarSets, { onToggle: () => renderRows() }) : null;
     // the first show still visible is the baseline; the others are compared against it
     function renderRows() {
-      const [first, ...rest] = radarSets.filter(s => !radar.isHidden(s.label));
-      clear(rows).append(h('h3', {}, '11-category critique breakdown'));
+      const visible = radarSets.filter(s => !radar.isHidden(s.label));
+      const first = visible.find(s => s.label === towPick) || visible[0];
+      const rest = visible.filter(s => s !== first);
+      clear(rows).append(h('h3', {}, 'Category tug-of-war'));
       if (!first) { rows.append(h('div', { class: 'muted' }, 'Everything is hidden. Click a name under the radar to bring it back.')); return; }
-      const primary = {};
-      Object.entries(first.values).forEach(([c, score]) => { primary[c] = { score, text: first.texts[c] && `${first.label}\n${first.texts[c]}` }; });
-      rows.append(h('p', { class: 'small muted' }, rest.length ? `Thick bars: ${first.label}. Thin lines: the other picks.` : first.label),
-        breakdown(primary, rest.map(s => ({ name: s.label, color: s.color, scores: s.values, texts: s.texts }))));
+      rows.append(h('p', { class: 'small muted' },
+          rest.length === 1 ? `${first.label} pulls the left end, ${rest[0].label} the right — every rope settles toward the stronger category.`
+        : rest.length ? `${first.label} holds the left end of every rope; each other pick gets one rope per category.`
+        : `${first.label} — add a second show to start the tug-of-war.`),
+        visible.length > 2 ? h('div', { class: 'row small mb', style: { flexWrap: 'wrap', gap: '6px' } }, h('span', { class: 'muted' }, 'Compare from:'),
+          visible.map(s => h('button', { class: 'small', 'aria-pressed': String(s === first), style: { color: s.color, borderColor: s === first ? s.color : 'var(--border)', borderWidth: '2px', fontWeight: s === first ? '700' : '400' }, onClick: () => { towPick = s.label; renderRows(); } }, s.label))) : '',
+        tugow(first, rest));
     }
     if (radar) renderRows();
     out.append(h('div', { class: 'card scroll-x' }, h('table', { class: 't' }, h('tr', {}, ['Show / seasons', 'Score', 'Episodes', 'Mean ep.', 'σ', '9+', '10s', 'Music', 'Days', 'Pace'].map(t => h('th', {}, t))),

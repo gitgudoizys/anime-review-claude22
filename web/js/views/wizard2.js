@@ -57,7 +57,7 @@ export function step6(body, c) {
       tallies.forEach((t, i) => { clear(t); r.tables.filter(x => x.installment_index === i).forEach(tb => t.append(
         h('div', { class: 'row between', style: { margin: '4px 0 6px' } }, h('span', { class: 'small muted' }, tb.title), h('button', { class: 'small', onClick: () => copyText(tb.text) }, 'Copy this table')), tallyTable(tb))); });
       clear(fullBox);
-      if (r.full_text.trim() && r.tables.length) fullBox.append(h('div', { class: 'row between' }, h('h3', { style: { margin: 0 } }, 'Preliminary tables as text (your old console format)'), h('button', { class: 'primary small', onClick: () => copyText(r.full_text) }, 'Copy all tables')),
+      if (r.full_text.trim() && r.tables.length) fullBox.append(h('div', { class: 'row between' }, h('h3', { style: { margin: 0 } }, 'Preliminary tables as text'), h('button', { class: 'primary small', onClick: () => copyText(r.full_text) }, 'Copy all tables')),
         h('pre', { class: 'block mt', style: { maxHeight: '380px', overflow: 'auto', whiteSpace: 'pre' } }, r.full_text));
       else fullBox.append(h('div', { class: 'small muted' }, 'Write some "aspsN:" lines above and the preliminary tables appear here, ready to copy into your .txt file.'));
     } catch (e) { tallies.forEach(t => clear(t).append(h('div', { class: 'small tone-lower' }, e.message))); }
@@ -69,10 +69,10 @@ export function step6(body, c) {
     setter.set(cur.trim() ? cur.replace(/\s+$/, '') + '\n' + txt : txt); area.value = setter.get(); c.save(); area.focus(); refresh();
   };
   const cards = S.installments.map((_, i) => {
-    const area = c.bind(S.reviews, i, { tag: 'textarea', rows: 10, placeholder: '{1} your thoughts on episode 1…\nmvp1: Hero. Villain\nasps1: main++-, np--, humor+\n{2} …' }, refresh);
+    const area = c.bind(S.reviews, i, { tag: 'textarea', rows: 10, placeholder: '{1} your thoughts on episode 1…\nmvp1: Hero. Villain\nasps1: sp, np, dia, wb, char, humor, sound, vis, fs, enj, main\n{2} …' }, refresh);
     return card(c.instName(i), `${c.counts()[i]} episodes`, area,
       h('div', { class: 'row between mt' }, h('button', { class: 'small', onClick: () => insertTemplate(area, 'episodes', { get: () => S.reviews[i], set: v => { S.reviews[i] = v; } }, { start: c.offsets()[i], count: c.counts()[i] }) }, '＋ Insert episode template'),
-        h('span', { class: 'small muted' }, '{n} starts an episode · mvpN: names separated by "." · aspsN: category + and − (main, sp, np, humor, fs, dia, wb, char, vis, sound, enj; "humour" also counts as humor)')),
+        h('span', { class: 'small muted' }, '{n} starts an episode · mvpN: names separated by "." · aspsN: category + and − (sp, np, dia, wb, char, humor, sound, vis, fs, enj, main; "humour" also counts as humor)')),
       h('div', { class: 'mt scroll-x' }, tallies[i]));
   });
 

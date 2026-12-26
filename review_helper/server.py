@@ -69,6 +69,11 @@ def set_config():
 
 
 # ---------------------------------------------------------------- library
+@app.get("/api/asps")
+def asps_api():
+    from . import furui
+    return jsonify(furui.load(db().shows))
+
 @app.get("/api/dashboard")
 def dashboard():
     from . import music_cache

@@ -303,7 +303,7 @@ def dashboard(db: Database) -> dict:
             mean = sum(allsc) / len(allsc)
             vol = {"min": min(allsc), "max": max(allsc), "mean": round(mean, 3),
                    "sd": round((sum((x - mean) ** 2 for x in allsc) / len(allsc)) ** 0.5, 3), "n": len(allsc)}
-        d["shows"].append({"name": a["name"], "title": a["title"], "dropped": a["dropped"], "rating": a["rating"], "vol": vol,
+        d["shows"].append({"name": a["name"], "title": a["title"], "dropped": a["dropped"], "rating": a["rating"], "vol": vol, "watched": allsc,
                            "music_worthy": music.get("worthy"), "music_total": music.get("total"),
                            "episodes": eps, "n_installments": len(a["installments"]),
                            "nine_pct": (avg.get("nine_plus") or {}).get("pct"),

@@ -14,7 +14,7 @@ from tabulate import tabulate
 from .analysis import CATEGORIES, category_scores
 from . import pillars
 
-CAT_KEYS = ["main", "sp", "np", "humor", "fs", "dia", "wb", "char", "vis", "sound", "enj"]
+CAT_KEYS = ["sp", "np", "dia", "wb", "char", "humor", "sound", "vis", "fs", "enj", "main"]
 
 
 def format_count(plus: int, minus: int) -> str:
