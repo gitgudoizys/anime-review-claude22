@@ -5,6 +5,7 @@ import { fluidRadar, breakdown } from '../radar.js';
 import { aspsForShow } from '../asps.js';
 import { card, collapsible, bingeMeter, loading } from './common.js';
 import { gradeRank, gradeColor, gradeStyle, tagToInstallment } from '../grades.js';
+import { fingerprint } from '../epgraphs/fingerprint.js';
 import { episodeView } from '../epgraphs/index.js';
 
 export async function showView(root, name) {
@@ -16,7 +17,7 @@ export async function showView(root, name) {
   const avg = a.average || {};
   const insts = a.installments;
   let sel = 'all', focusEp = null, sceneOrder = 'episode';
-  let hideScenes = false, overlayMode = false;
+  let hideScenes = false, overlayMode = false, showPrint = false;
   const catOverlays = [];
   let cum = 0; insts.forEach(i => { i.globalStart = cum; cum += i.episodes || 0; });
 
@@ -70,7 +71,7 @@ export async function showView(root, name) {
 
     // ---- episodes (chart) and reviews (reader) are two separate fold-away cards
     const items = cur.map(i => ({ name: i.installment, scores: i.scores, official: i.score, avg: i.avg, deviation: i.deviation, globalStart: i.globalStart,
-      scenes: i.scenes.map(s => s.ep), sceneGrades: gradeMap[i.installment] || {}, reviews: i.review_episodes, nine: i.nine_plus }));
+      scenes: [...new Set([...i.scenes.map(s => s.ep), ...Object.keys(gradeMap[i.installment] || {}).map(Number)])], sceneGrades: gradeMap[i.installment] || {}, reviews: i.review_episodes, nine: i.nine_plus }));
     const reader = h('div', {});
     const reviewCard = collapsible('Reviews', '', reader, { key: 'reviews' });
     const drawReader = () => {
@@ -92,8 +93,16 @@ export async function showView(root, name) {
       focusEp = { inst: cur[k].installment, ep }; reviewCard.setOpen(true); drawReader();
       setTimeout(() => document.getElementById(`ep-${cur[k].installment}-${ep}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
     };
-    const useOverlay = overlayMode && cur.length > 1;
-    const chartNode = useOverlay
+    const useOverlay = !showPrint && overlayMode && cur.length > 1;
+    const chartNode = showPrint ? fingerprint(items, {
+      library: all, name, bySeason: sel !== 'all', official: sel === 'all' ? a.rating : cur[0].score,
+      unfinished: a.dropped || cur.some(i => i.episodes > i.scores.length),
+      arcs: cur.flatMap((i, k) => installArcItems(i).filter(part => part.isArc).map(part => ({
+        start: cur.slice(0, k).reduce((sum, inst) => sum + inst.scores.length, 0) + part.localStart,
+        length: part.scores.length,
+      }))),
+      hideScenes, onPoint: openEpisode,
+    }) : useOverlay
       ? h('div', { class: 'chart-overlay-wrap' },
         chartBox(() => overlayEpisodeChart(items, { hideScenes, onPoint: openEpisode }), 'tall'),
         h('div', { class: 'overlay-side' }, cur.map((i, k) => h('div', { class: 'overlay-item' },
@@ -105,8 +114,12 @@ export async function showView(root, name) {
     const controls = h('div', { class: 'row between mb', style: { gap: '12px' } },
       h('div', { class: 'row', style: { gap: '16px' } },
         h('label', { class: 'chk small' }, hideChk, 'hide favourite scenes'),
-        h('label', { class: 'chk small' + (sel !== 'all' || insts.length < 2 ? ' muted' : '') }, overChk, 'overlay installments')),
-      h('span', { class: 'small muted' }, useOverlay ? 'Episode numbers restart inside each installment. Means and official scores are on the right.' : ''));
+        showPrint ? null : h('label', { class: 'chk small' + (sel !== 'all' || insts.length < 2 ? ' muted' : '') }, overChk, 'overlay installments')),
+      h('button', { class: 'small fp-toggle', onClick: () => {
+        showPrint = !showPrint;
+        draw();
+        body.querySelector('.fp-toggle').focus({ preventScroll: true });
+      } }, showPrint ? '← Episode graph' : 'Fingerprint →'));
     const epChart = collapsible('Episode scores', useOverlay ? 'installments overlaid' : '',
       h('div', { class: 'col' }, controls, chartNode, episodeCells(cur)), { key: 'episodes' });
     sections.push(epChart);
@@ -272,7 +285,8 @@ export function installArcItems(inst) {
     if (lo < 0 || hi > total || hi <= lo) { lo = a.start - 1; hi = a.end; }   // fall back to local episode numbers
     return (lo >= 0 && hi <= total && hi > lo) ? { a, lo, hi } : null;
   });
-  if (segs.some(s => !s) || segs.some((s, i) => i && s.lo < segs[i - 1].hi)) {
+  const estimated = segs.some(s => !s) || segs.some((s, i) => i && s.lo < segs[i - 1].hi);
+  if (estimated) {
     // data does not line up with the installment: split sequentially in proportion to arc lengths
     const lens = arcs.map(a => Math.max(1, a.end - a.start + 1)), sum = lens.reduce((x, y) => x + y, 0) || 1;
     let pos = 0;
@@ -288,7 +302,7 @@ export function installArcItems(inst) {
     if (pos < total) full.push({ a: null, lo: pos, hi: total });
     segs = full;
   }
-  return segs.map(({ a, lo, hi }) => mk(inst.scores.slice(lo, hi), a ? a.rating : null, a ? a.avg : null)).filter(it => it.scores.length);
+  return segs.map(({ a, lo, hi }) => ({ ...mk(inst.scores.slice(lo, hi), a?.rating, a?.avg), localStart: lo, isArc: !!a && !estimated })).filter(it => it.scores.length);
 }
 
 function arcsCard(cur, arcRows, avgArcs, allInsts) {

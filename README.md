@@ -35,6 +35,61 @@ arcs with an MVP pie per arc; scenes coloured C- → S++; bingeability meters; c
 calibrate page whose graph shows all your overall ratings and zooms in on the score you type, plus a compare view
 where you can pick individual seasons (even two seasons of the same show).
 
+## Checking scores and drop decisions
+
+**Dashboard → Asps archive** starts with net ASPS per episode, calculated as pluses minus minuses divided by episode count.
+Choose a category to compare its scores across installments. Each scored installment counts once.
+Pearson r measures linear association, while rank ρ measures agreement in ordering. Both range from −1 to +1.
+Fewer than three pairs or a constant measure gives a dash. The dashed line is a least-squares fit.
+The three largest gaps show the score you gave, the fitted score and their difference. Open a gap to reread the review.
+Use these as prompts for reflection. A strong correlation alone cannot establish fairness.
+
+**Anatomy of a Fall** shows running averages against estimated runtime. Every scored episode gets equal weight because
+the database has no episode durations. The drop rate counts dropped shows among all shows with scores.
+A label such as **Ep 3 · 12.5%** means three of 24 episodes watched. Select a label to open the review.
+Use **Set lengths** for new drops or different cuts. The browser saves overrides locally without editing reviews.
+A drop with no known full length counts toward the rate and stays off the axis until you enter the length.
+
+The bundled drops use the first-season episode counts for
+[Misfit](https://en.wikipedia.org/wiki/The_Misfit_of_Demon_King_Academy_season_1),
+[Lucifer and the Biscuit Hammer](https://animenewswire.com/anime-series/lucifer-and-the-biscuit-hammer/),
+[RErideD](https://play.google.com/store/tv/show/RErideD_Derrida_who_leaps_through_time_Simuldub?hl=en&id=p3lcRzhnREg6drn6IKyt4w),
+[Isekai Shikkaku](https://anilist.co/anime/152137),
+[Guild Receptionist](https://www.primevideo.com/detail/0SOMFZMK377YTPWMBI3DEXTQ77?tr=se) and
+[Takamine-san](https://kadokawa-anime.com/titles/entry-214.html).
+
+**What if you dropped them?** starts at your rounded average drop episode, or episode three if you have no drops.
+Choose a kept show and drag the slider or click a bar. The change is the missed average minus the seen average.
+**Compare other shows** ranks other kept shows with scores on both sides of the same cutoff.
+
+## Episode fingerprints
+
+In **Library**, open a review and select **Fingerprint →** under **Episode scores**. The arrow back restores
+your chosen graph and overlay. Read the disc clockwise from the top. The tick length and outer contour encode
+each score, the center shows the mean and the needle selects an episode. Choose a pattern or trait to highlight
+the episodes behind it. The selected installment or whole show determines which scores are included.
+
+| Shape | Possible archetypes |
+| --- | --- |
+| Rising | Slow Burn, Second Wind, Late Bloomer, Staircase, Final Boss |
+| Falling | False Dawn, Long Goodbye, The Collapse |
+| Peaks and dips | Midseason Abyss, Shooting Star, Twin Peaks |
+| Repeated reversals | Heart Monitor, Sawtooth |
+| Steady | Fortress, Flatline |
+| Distinct story arcs | Anthology |
+
+**Mixed run** means no match cleared the thresholds. **Too early to call** means fewer than six scores.
+The thresholds adapt once there are eight other finished shows or installments with at least six scores.
+Matches can overlap. Their order reflects the evidence for each pattern. Open **How to read the fingerprint**
+for definitions. A dropped show cannot receive Final Boss, and Anthology requires at least three recorded
+multi-episode arcs with usable boundaries.
+
+The eleven additional traits are Scene merchant, Clutch finisher, Glass cannon, Pilot merchant, Comfort watch,
+All killer, Carried by peaks, Stronger together, Sequel syndrome, Post-climax hangover and Big swings.
+The graph explains the evidence for each applicable trait.
+
+Run the graph checks with `node --test tests/*.mjs` on Node 22.7 or newer.
+
 <details>
 <summary>Hidden galleries (spoilers)</summary>
 
