@@ -7,7 +7,7 @@ import { card, collapsible, bingeMeter, loading } from './common.js';
 import { gradeRank, gradeColor, gradeStyle, tagToInstallment } from '../grades.js';
 import { episodeView } from '../epgraphs/index.js';
 
-export async function showView(root, name) {
+export async function showView(root, name, params) {
   root.append(loading());
   let a, all;
   try { [a, all] = await Promise.all([get('show', { name }), get('shows')]); }
@@ -15,7 +15,9 @@ export async function showView(root, name) {
   clear(root);
   const avg = a.average || {};
   const insts = a.installments;
-  let sel = 'all', focusEp = null, sceneOrder = 'episode';
+  const initial = insts.findIndex(i => i.installment === params.get('installment'));
+  const archive = get('asps').catch(() => []);
+  let sel = initial < 0 ? 'all' : initial, focusEp = null, sceneOrder = 'episode';
   let hideScenes = false, overlayMode = false, showPrint = false;
   let fingerprint;
   const catOverlays = [];
@@ -54,7 +56,6 @@ export async function showView(root, name) {
           h('b', { style: { color: v ? '#f5c542' : 'var(--faint)' } }, v + '%')))),
     tabs, body);
   root.append(page);
-  aspsForShow(page, a.name);
   drawTabs();
 
   function episodeCells(cur) {
@@ -202,7 +203,9 @@ export async function showView(root, name) {
       h('details', { class: 'raw' }, h('summary', {}, r.installment), h('div', { class: 'col', style: { marginTop: '10px' } },
         Object.entries(r.cells).filter(([k]) => k !== 'Installment' && r.cells[k]).map(([k, v]) => h('div', {}, h('h3', {}, k), h('pre', { class: 'block' }, v)))))), { key: 'raw', open: false }));
 
-    body.append(h('div', { class: 'col' }, sections));   // no fade here on purpose: tab switches must not blank the page
+    const content = h('div', { class: 'col' }, sections);
+    aspsForShow(content, archive, a.name, wanted, params.get('metric'));
+    body.append(content);   // no fade here on purpose: tab switches must not blank the page
   }
   draw();
 }

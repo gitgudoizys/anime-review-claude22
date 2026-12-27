@@ -1,142 +1,157 @@
-// Asps archive: per-category plus/minus tallies over episodes, linked to category and episode scores
-import { h, clear, fmt, cssVar } from './ui.js';
+// Link the ASPs in each installment to the same category in its Average review.
+import { h, clear, cssVar } from './ui.js';
 import { get } from './api.js';
 import { chartBox, CATEGORIES, CAT_SHORT } from './charts.js';
 import { collapsible } from './views/common.js';
-import { METRICS, stat, trend, pearson, spearman, ranks, points, agreement, episodePoints } from './asps-math.js';
+import { METRICS, trend, pearson, spearman, points, compareReview } from './asps-math.js';
 
-const two = v => v == null ? '–' : (+v).toFixed(2);
-const heat = (v, scale = 2) => v ? `rgba(${v > 0 ? '34,197,94' : '244,63,94'},${0.12 + 0.6 * Math.min(1, Math.abs(v) / scale)})` : 'transparent';
-const table = (head, rows) => h('div', { class: 'as-scroll' }, h('table', { class: 't as-t' }, h('tr', {}, head.map(c => h('th', {}, c))), rows));
-const select = (options, onChange) => h('select', { style: { width: 'auto', maxWidth: '100%' }, onChange: e => onChange(e.target.value) }, options.map(([v, l]) => h('option', { value: v }, l)));
+const two = v => v == null ? '–' : v.toFixed(2);
+const signed = v => v == null ? '–' : Math.abs(v) < .005 ? '0.00' : (v > 0 ? '+' : '') + two(v);
+const reviewLink = (p, metric) => '#/show/' + encodeURIComponent(p.show) + '?' + new URLSearchParams({ installment: p.season, metric });
+const metricHelp = {
+  total: 'Each ASP counts once, regardless of sign. Dividing by episodes makes different lengths comparable.',
+  net: 'Positive ASPs add one and negative ASPs subtract one. The result is divided by episodes.',
+  count: 'Each ASP counts once, regardless of sign. Longer installments have more chances to earn ASPs.',
+};
+function select(label, options, onChange) {
+  return h('select', { 'aria-label': label, style: { width: 'auto', maxWidth: '100%' }, onChange: e => onChange(e.target.value) },
+    options.map(([v, l]) => h('option', { value: v }, l)));
+}
 
-/** Category summary + category × episode map. `average` pools all shows by stage of the run. */
-function panel(tables, average) {
-  const eps = tables.flatMap(t => t.episodes);
-  const rows = CATEGORIES.map(c => {
-    const scored = tables.filter(t => t.cats[c] != null), w = scored.reduce((s, t) => s + t.episodes.length, 0);
-    return { c, ...stat(eps, c), score: w ? scored.reduce((s, t) => s + t.cats[c] * t.episodes.length, 0) / w : null };
-  });
-  const both = rows.filter(r => r.score != null), a = ranks(both.map(r => r.net)), s = ranks(both.map(r => r.score));
-  const columns = average
-    ? Array.from({ length: 10 }, (_, k) => ({ label: `${k * 10}%`, eps: tables.flatMap(t => t.episodes.filter((_, i) => Math.floor(i / t.episodes.length * 10) === k)) }))
-    : tables.flatMap(t => t.episodes.map((e, i) => ({ label: `${tables.length > 1 ? t.installment.replace('Season ', 'S') + ' ' : ''}${i + 1}`, eps: [e], score: t.scores[i] })));
-  return h('div', {},
-    table(['Category', '+', '−', 'net / ep', '% plus', 'score', 'asps rank', 'score rank'], rows.map(r => {
-      const k = both.indexOf(r);
-      return h('tr', {}, [r.c, r.p, r.m].map(v => h('td', {}, v)), h('td', { style: { background: heat(r.net, 1) } }, two(r.net)),
-        [r.share == null ? '–' : Math.round(r.share) + '%', r.score == null ? '–' : two(r.score), k < 0 ? '–' : a[k], k < 0 ? '–' : s[k]].map(v => h('td', {}, v)));
-    })),
-    h('h3', { class: 'mt' }, average ? 'Across the run (average net per episode, by how far in)' : 'Episode map (pluses / minuses)'),
-    table(['', ...columns.map(c => c.label)], [
-      ...CATEGORIES.map(c => h('tr', {}, h('td', {}, c), columns.map(col => {
-        const x = stat(col.eps, c);
-        return h('td', { style: { background: heat(x.net) }, title: `${x.p} plus, ${x.m} minus` }, !x.p && !x.m ? '' : average ? x.net.toFixed(1) : `${x.p}/${x.m}`);
-      }))),
-      average ? null : h('tr', {}, h('td', {}, h('b', {}, 'Episode score')), columns.map(c => h('td', {}, c.score == null ? '' : fmt(c.score))))]));
+function scatter(pts, fit, metric, category) {
+  const box = chartBox(() => {
+    const datasets = [{ data: pts, backgroundColor: cssVar('--accent'), pointRadius: 5, pointHitRadius: 8, clip: false }];
+    if (fit) datasets.push({ data: fit.line, showLine: true, pointRadius: 0, pointHitRadius: 0,
+      borderDash: [6, 4], borderWidth: 2, borderColor: cssVar('--accent2') });
+    return { type: 'scatter', data: { datasets }, options: {
+      onClick: (_, hits) => {
+        const hit = hits.find(p => p.datasetIndex === 0);
+        if (hit && pts[hit.index].show) location.hash = reviewLink(pts[hit.index], metric);
+      },
+      plugins: { legend: { display: false }, tooltip: { filter: i => i.datasetIndex === 0,
+        callbacks: { label: ({ raw }) => [raw.installment, METRICS[metric] + ' · ' + two(raw.x), category + ' · ' + two(raw.y) + '/10'] } } },
+      scales: { x: { title: { display: true, text: METRICS[metric] } },
+        y: { min: 0, max: 10, title: { display: true, text: 'Average review score' } } },
+    } };
+  }, 'short');
+  const canvas = box.querySelector('canvas');
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', category + ' score vs ' + METRICS[metric] + ' across ' + pts.length + ' installments');
+  return box;
+}
+
+function gaps(fit, metric) {
+  const rows = fit.gaps.filter(p => Math.abs(p.gap) >= .005 && p.fitted >= 0 && p.fitted <= 10).slice(0, 3);
+  if (!rows.length) return h('p', { class: 'small muted' }, 'No gaps to show within the rating scale.');
+  return h('div', { class: 'mt' },
+    h('h3', {}, 'Largest gaps from the trend'),
+    h('div', { class: 'as-gap muted' }, ['Installment', 'Score', 'Trend', 'Gap'].map(v => h('span', {}, v))),
+    rows.map(p => h('a', { class: 'as-gap', href: reviewLink(p, metric) },
+      h('span', {}, p.installment), h('span', {}, two(p.y)), h('span', {}, two(p.fitted)),
+      h('b', { style: { color: p.gap > 0 ? 'var(--accent)' : 'var(--accent2)' } }, signed(p.gap)))));
 }
 
 function linkSection(tables) {
-  let metric = 'net', cat = CATEGORIES[0];
-  const out = h('div'), list = h('div', { class: 'as-cats' });
-  const signed = v => v == null ? '–' : (v > 0 ? '+' : '') + two(v);
-  const active = c => c ? [c] : CATEGORIES;
-  const selectMetric = select(Object.entries(METRICS), v => { metric = v; draw(); });
-  selectMetric.setAttribute('aria-label', 'ASPS metric');
-  const buttons = [...CATEGORIES, ''].map(c => {
+  let metric = 'total', cat = CATEGORIES[0];
+  const out = h('div'), list = h('div', { class: 'as-cats' }), help = h('p', { class: 'small muted' });
+  const buttons = CATEGORIES.map(c => {
     const button = h('button', { class: 'small', onClick: () => { cat = c; draw(); } });
     list.append(button);
     return { c, button };
   });
   const draw = () => {
+    help.textContent = metricHelp[metric];
     for (const { c, button } of buttons) {
-      const pts = points(tables, metric, active(c)), r = pearson(pts);
+      const pts = points(tables, metric, [c]), r = pearson(pts);
       button.setAttribute('aria-pressed', String(c === cat));
-      button.title = (c || 'All categories pooled') + ' · ' + pts.length + ' pairs';
-      button.replaceChildren(h('span', {}, CAT_SHORT[c] || 'All pooled'),
-        h('span', { class: 'as-rail' }, h('i', { style: {
+      button.title = c + ' · ' + pts.length + ' paired reviews';
+      button.replaceChildren(h('span', {}, CAT_SHORT[c]),
+        h('span', { class: 'as-rail' }, r == null ? null : h('i', { style: {
           left: 50 + 50 * Math.min(0, r) + '%', width: 50 * Math.abs(r) + '%',
           background: r < 0 ? 'var(--accent2)' : 'var(--accent)',
         } })), h('span', { class: 'mono' }, signed(r)));
     }
-    const pts = points(tables, metric, active(cat)), fit = trend(pts), r = pearson(pts);
-    const agree = agreement(tables, metric, CATEGORIES);
-    const avg = agree.length ? agree.reduce((sum, x) => sum + x.r, 0) / agree.length : null;
-    const direction = Math.abs(r) < .2 ? 'There’s little linear association here.' :
-      'Higher values tend to go with ' + (r > 0 ? 'higher' : 'lower') + ' scores.';
-    const summary = !fit ? (pts.length < 3 ? 'At least three paired scores are needed.' : 'Both measures need to vary.') :
-      direction + (pts.length < 10 ? ' A few more reviews could change this substantially.' : '');
-    const datasets = [{ data: pts, backgroundColor: cssVar('--accent'), pointRadius: 5, pointHitRadius: 8 }];
-    if (fit) datasets.push({ data: fit.line, showLine: true, pointRadius: 0, borderDash: [6, 4], borderWidth: 2, borderColor: cssVar('--accent2') });
+    const pts = points(tables, metric, [cat]), fit = trend(pts);
+    const summary = !fit ? (pts.length < 3 ? 'At least three paired reviews are needed.' : 'Both measures need to vary.') :
+      Math.abs(fit.r) < .2 ? 'There’s little linear association here.' :
+      (metric === 'net' ? 'A higher net ASP rate tends' : 'More ASPs tend') + ' to go with ' + (fit.r > 0 ? 'higher' : 'lower') + ' scores.';
     out.querySelector('.chart-box')?.chart?.destroy();
     clear(out).append(
-      h('div', { class: 'row between', 'aria-live': 'polite' }, h('b', {}, cat || 'All categories pooled'),
-        h('span', { class: 'mono small' }, `Pearson r ${signed(r)} · Rank ρ ${signed(spearman(pts))} · n = ${pts.length}`)),
-      h('p', { class: 'small muted' }, summary, cat ? '' : ' Mixing categories can hide differences in how you score each one.'),
-      chartBox(() => ({ type: 'scatter', data: { datasets }, options: {
-        onClick: (_, hits) => {
-          const hit = hits.find(p => p.datasetIndex === 0);
-          if (hit && pts[hit.index].show) location.hash = '#/show/' + encodeURIComponent(pts[hit.index].show);
-        },
-        plugins: { legend: { display: false }, tooltip: { filter: i => i.datasetIndex === 0,
-          callbacks: { label: i => [i.raw.label, `${two(i.raw.x)} → score ${two(i.raw.y)}`] } } },
-        scales: { x: { title: { display: true, text: METRICS[metric] } },
-          y: { suggestedMin: 0, suggestedMax: 10, title: { display: true, text: 'Category score' } } },
-      } }), 'short'),
-      h('div', { class: 'as-gaps' }),
-      h('details', { class: 'small mt' }, h('summary', {}, 'Category rankings within each installment'),
-        h('p', { class: 'muted' }, `Average rank correlation across all categories · ${two(avg)}. +1 means identical order and −1 means reversed.`),
-        table(['Installment', 'Rank ρ'], agree.sort((a, b) => b.r - a.r).map(x =>
-          h('tr', {}, h('td', {}, x.name), h('td', { style: { background: heat(x.r, 1) } }, two(x.r)))))));
-    if (!cat || !fit) return;
-    const gaps = fit.gaps.filter(p => Math.abs(p.gap) >= .005).slice(0, 3);
-    out.querySelector('.as-gaps').append(h('h3', { class: 'mt' }, 'Largest gaps from your trend'),
-      h('div', { class: 'small muted' }, gaps.length ? 'The dashed line summarizes your past scores. Compare your score with the trend at the same ASPS value. Select a gap to revisit the review.' : 'All scores follow the line within rounding.'),
-      ...gaps.map(p => h('a', { class: 'as-gap', href: '#/show/' + encodeURIComponent(p.show) },
-        h('span', {}, p.installment),
-        h('span', { class: 'mono' }, two(p.y) + ' vs ' + two(p.fitted)),
-        h('b', { style: { color: p.gap > 0 ? 'var(--accent)' : 'var(--accent2)' } }, signed(p.gap)))));
+      h('div', { class: 'row between', 'aria-live': 'polite' }, h('b', {}, cat),
+        h('span', { class: 'mono small' }, `Pearson r ${signed(fit?.r)} · Rank ρ ${signed(spearman(pts))} · n = ${pts.length}`)),
+      h('p', { class: 'small muted' }, summary),
+      ...(pts.length ? [scatter(pts, fit, metric, cat)] : []),
+      ...(fit ? [gaps(fit, metric)] : []));
   };
   draw();
-  const eps = episodePoints(tables);
-  return h('div', {}, h('div', { class: 'row between' }, h('h2', {}, 'ASPS vs category score'), selectMetric),
-    h('p', { class: 'small muted' }, 'Each dot pairs one installment’s ASPS with its category score. Pick a category to inspect it. Bars run from −1 to +1, with zero in the middle.'),
-    h('div', { class: 'as-analysis' }, list, out),
-    h('details', { class: 'small mt' }, h('summary', {}, 'Compare all ASPS metrics'),
-      table(['Category', ...Object.values(METRICS)], [...CATEGORIES, ''].map(c =>
-        h('tr', {}, h('td', {}, c || 'All pooled'), Object.keys(METRICS).map(m => {
-          const pts = points(tables, m, active(c)), r = pearson(pts);
-          return h('td', { style: { background: heat(r, 1) } }, two(r), ' (n=', pts.length, ')');
-        })))),
-      h('p', {}, 'Episode scores vs. net ASPS across all categories · r = ', two(pearson(eps)), ` over ${eps.length} episodes.`)));
+  return h('div', {},
+    h('div', { class: 'row between' }, h('b', {}, 'How closely do ASPs track your category scores?'),
+      select('ASP measure', Object.entries(METRICS), v => { metric = v; draw(); })),
+    help,
+    h('div', { class: 'as-analysis' },
+      h('div', {}, h('h3', {}, 'Category · Pearson r'), list), out),
+    h('p', { class: 'small muted' }, 'Each dot is one installment. The dashed line shows the trend for that category. Open a dot or gap to reread the review.'),
+    h('details', { class: 'small raw' }, h('summary', {}, 'Reading the correlations'),
+      h('p', {}, 'Pearson r measures how closely the scores follow a straight line. Rank ρ compares their order. +1 means they rise together, −1 means they move in opposite directions, and near zero means little association of that kind.'),
+      h('p', {}, 'Only installments with ASPs and a matching category score in the Average review count toward n. Each counts once. A dash means fewer than three pairs or no variation.'),
+      h('p', {}, 'Gap = your score minus the score on the line at the same ASP value. Small samples and several seasons of one show can sway the line. A gap alone cannot establish bias.')));
 }
 
 export function aspsCard() {
   const host = h('div');
-  const card = collapsible('Asps archive', 'per-episode pluses and minuses against category scores', host, { key: 'asps' });
+  const card = collapsible('ASP rating trends', 'category scores from the Average review', host, { key: 'asps' });
   card.classList.add('mt');
   get('asps').then(tables => {
-    if (!tables.length) { host.append(h('div', { class: 'muted' }, 'Furui.txt was not found.')); return; }
-    const body = h('div'), titles = [...new Set(tables.map(t => t.title))].sort();
-    const show = v => clear(body).append(panel(v ? tables.filter(t => t.title === v) : tables, !v));
-    const notes = [...tables.filter(t => !t.show).map(t => `${t.title} (${t.installment}, ${t.episodes.length} eps) isn’t matched to a show in Anime.txt, so it has no scores.`),
-      ...tables.flatMap(t => t.mismatch.map(m => `${t.title} · ${t.installment}: ${m} (rows used).`))];
-    host.append(linkSection(tables), h('h2', { class: 'mt' }, 'Episode tallies'), select([['', 'All shows (average)'], ...titles.map(t => [t, t])], show), body, ...notes.map(n => h('p', { class: 'small muted' }, n)));
-    show('');
-  }).catch(e => host.append(h('div', {}, 'Could not load: ' + e.message + ' (restart the program after updating).')));
+    if (!tables.length) { host.append(h('div', { class: 'muted' }, 'No ASP tables found in Furui.txt.')); return; }
+    const notes = tables.flatMap(t => {
+      const label = t.title + ' · ' + t.installment;
+      const messages = t.mismatch.map(m => label + ' · ' + m);
+      if (t.complete === false) messages.push(label + ' was skipped. Check for missing or repeated episode rows.');
+      if (!Object.keys(t.cats).length) messages.push(label + (t.show ? ' has no matching category scores.' : ' has no matching show in Anime.txt.'));
+      return messages;
+    });
+    host.append(linkSection(tables));
+    if (notes.length) host.append(h('details', { class: 'small raw' }, h('summary', {}, 'Archive notes (' + notes.length + ')'),
+      notes.map(n => h('p', {}, n))));
+  }).catch(e => host.append(h('div', {}, 'Could not load ASPs: ' + e.message)));
   return card;
 }
 
-/** Library: the same map for one show, whole or per installment. */
-export function aspsForShow(page, name) {
-  get('asps').then(all => {
-    const mine = all.filter(t => t.show === name);
-    if (!mine.length || !page.isConnected) return;   // the reader may have moved on
-    const body = h('div');
-    const show = v => clear(body).append(panel(v === '' ? mine : [mine[+v]], false));
-    const card = collapsible('Asps', '', [select([...(mine.length > 1 ? [['', 'Whole show']] : [['0', mine[0].installment]]), ...(mine.length > 1 ? mine.map((t, k) => [String(k), t.installment]) : [])], show), body], { key: 'asps-show' });
-    card.classList.add('mt');
-    page.append(card);
-    show(mine.length > 1 ? '' : '0');
-  }).catch(() => {});
+/** A review cannot influence its own comparison, even via another season. */
+export function reviewComparison(archive, reviews, initialMetric) {
+  let metric = Object.hasOwn(METRICS, initialMetric) ? initialMetric : 'total';
+  let review = reviews[0];
+  const measure = select('ASP measure', Object.entries(METRICS), m => { metric = m; draw(); });
+  measure.value = metric;
+  const body = h('div');
+  const draw = () => {
+    const rows = compareReview(archive, review, metric, CATEGORIES);
+    clear(body);
+    if (!rows.length) {
+      body.append(h('p', { class: 'small muted' }, review.complete === false
+        ? 'Add an aspsN row for each episode, including episodes with no ASPs. Check for duplicate episode numbers.'
+        : 'No ASPs with matching Average review scores for this installment.'));
+      return;
+    }
+    body.append(h('p', { class: 'small muted' }, metricHelp[metric]),
+      h('div', { class: 'as-scroll' }, h('table', { class: 't as-t' },
+        h('tr', {}, ['Category', 'Score', 'Trend', 'Gap', 'Pearson r', 'n'].map(label => h('th', {}, label))),
+        rows.map(p => h('tr', {}, h('td', {}, p.category), h('td', {}, two(p.y)),
+          p.reason ? h('td', { colSpan: 2, class: 'muted' }, p.reason) :
+            [h('td', {}, two(p.fitted)), h('td', { class: 'mono' }, signed(p.gap))],
+          h('td', {}, signed(p.r)), h('td', {}, p.n))))),
+      h('p', { class: 'small muted' }, 'Trend uses the same category across n installments of other shows. A positive gap means you scored higher than that trend. Small samples or weak correlations make this comparison less reliable.'));
+  };
+  draw();
+  return h('div', {}, h('div', { class: 'row between' },
+    reviews.length > 1 ? select('ASP installment', reviews.map((t, i) => [i, t.installment]), i => { review = reviews[i]; draw(); }) : h('b', {}, review.installment),
+    measure), body);
+}
+
+export async function aspsForShow(host, archive, name, installment, metric) {
+  const all = await archive;
+  const mine = all.filter(t => t.show === name && (!installment || t.installment === installment));
+  if (!mine.length || !host.isConnected) return;
+  host.append(collapsible('ASP rating trends', 'compared with other shows',
+    reviewComparison(all, mine, metric), { key: 'asps-show' }));
 }

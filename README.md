@@ -37,12 +37,24 @@ where you can pick individual seasons (even two seasons of the same show).
 
 ## Checking scores and drop decisions
 
-**Dashboard → Asps archive** starts with net ASPS per episode, calculated as pluses minus minuses divided by episode count.
-Choose a category to compare its scores across installments. Each scored installment counts once.
-Pearson r measures linear association, while rank ρ measures agreement in ordering. Both range from −1 to +1.
-Fewer than three pairs or a constant measure gives a dash. The dashed line is a least-squares fit.
-The three largest gaps show the score you gave, the fitted score and their difference. Open a gap to reread the review.
-Use these as prompts for reflection. A strong correlation alone cannot establish fairness.
+**Dashboard → ASP rating trends** compares each category’s ASPs in `Furui.txt` with its score in the matching
+installment of the **Average review** in `Anime.txt`. For example, the Story / Plot chart uses the Story / Plot
+score you wrote for each season or movie. Each installment gets one dot. Missing scores and incomplete ASP tables
+are skipped. An explicit zero counts.
+
+The default counts every ASP once and divides by episodes so you can compare runs of different lengths.
+Choose **Net ASPs per episode** to subtract negative points from positive ones before dividing, or
+**ASPs per installment** to check the relationship using raw totals.
+
+* Select a category to see its scatter plot and the three largest gaps from the fitted line within the rating scale.
+  Click a dot or gap to open the review. A gap of +1.50 means you rated it 1.50 points above the line.
+* Pearson r measures linear association. Spearman’s rank ρ compares the ordering. Both range from −1 to +1.
+  A dash means fewer than three pairs or no variation. Small samples and multiple seasons of the same show
+  can sway the trend. A gap can prompt you to reread your notes. By itself it cannot establish bias.
+* On a **show page** or under **New review → Reviews → Average review → Check ASP trends**, the comparison
+  leaves out every installment of that show. Enter your category ratings first and include an `aspsN:` line
+  for every episode, even an empty one for zero points. You’ll see how your ratings compare with the trend
+  for other shows wherever their data covers your ASP value. This check never changes your scores.
 
 **Anatomy of a Fall** shows running averages against estimated runtime. Every scored episode gets equal weight because
 the database has no episode durations. The drop rate counts dropped shows among all shows with scores.

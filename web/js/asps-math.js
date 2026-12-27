@@ -1,16 +1,47 @@
-export const METRICS = { net: 'net asps per episode', share: '% of asps that are pluses', plus: 'pluses per episode', minus: 'minuses per episode', total: 'asps per episode (either sign)' };
+export const METRICS = {
+  total: 'ASPs per episode',
+  net: 'Net ASPs per episode',
+  count: 'ASPs per installment',
+};
 const mean = a => a.reduce((s, v) => s + v, 0) / a.length;
 
 export function stat(episodes, cat) {
-  let p = 0, m = 0; episodes.forEach(e => { const c = e[cat]; if (c) { p += c[0]; m += c[1]; } });
-  const n = episodes.length || 1;
-  return { p, m, net: (p - m) / n, share: p + m ? 100 * p / (p + m) : null, plus: p / n, minus: m / n, total: (p + m) / n };
+  let p = 0, m = 0;
+  for (const episode of episodes) {
+    const pair = episode[cat];
+    if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(Number.isFinite)) return null;
+    p += pair[0];
+    m += pair[1];
+  }
+  const count = p + m, n = episodes.length;
+  return n ? { count, total: count / n, net: (p - m) / n, share: count ? 100 * p / count : null } : null;
 }
+
+/** One observation per scored category and installment. A recorded zero is data. */
+export function points(tables, metric, cats) {
+  const pairs = [];
+  for (const t of tables) {
+    if (t.complete === false) continue;
+    for (const category of cats) {
+      const y = t.cats[category];
+      if (!Number.isFinite(y) || y < 0 || y > 10) continue;
+      const x = stat(t.episodes, category)?.[metric];
+      if (Number.isFinite(x)) pairs.push({ x, y, category, show: t.show, season: t.installment, installment: `${t.title} · ${t.installment}` });
+    }
+  }
+  return pairs;
+}
+
 export function pearson(pairs) {
   if (pairs.length < 3 || pairs.every(p => p.x === pairs[0].x) || pairs.every(p => p.y === pairs[0].y)) return null;
   const mx = mean(pairs.map(q => q.x)), my = mean(pairs.map(q => q.y));
-  let xy = 0, xx = 0, yy = 0; pairs.forEach(q => { xy += (q.x - mx) * (q.y - my); xx += (q.x - mx) ** 2; yy += (q.y - my) ** 2; });
-  return xx && yy ? xy / Math.sqrt(xx * yy) : null;
+  let xy = 0, xx = 0, yy = 0;
+  for (const { x, y } of pairs) {
+    xy += (x - mx) * (y - my);
+    xx += (x - mx) ** 2;
+    yy += (y - my) ** 2;
+  }
+  return xy / Math.sqrt(xx * yy);
 }
 // ties share the average rank (1 = highest)
 export const ranks = a => a.map(v => a.filter(w => w > v).length + (a.filter(w => w === v).length + 1) / 2);
@@ -18,13 +49,6 @@ export function spearman(pairs) {
   const x = ranks(pairs.map(q => q.x)), y = ranks(pairs.map(q => q.y));
   return pearson(x.map((v, i) => ({ x: v, y: y[i] })));
 }
-/** One point per (installment, category) that has a category score. */
-export const points = (tables, metric, cats) => tables.flatMap(t => cats.filter(c => Number.isFinite(t.cats[c]) && t.episodes.length && t.episodes.every(e => e[c])).map(c => ({
-  x: stat(t.episodes, c)[metric], y: t.cats[c], show: t.show, installment: `${t.title} · ${t.installment}`, label: `${t.title} · ${t.installment} · ${c}` }))).filter(q => q.x != null);
-/** Within one installment: does the category order by asps match the order by score? */
-export const agreement = (tables, metric, cats) => tables.map(t => ({ name: `${t.title} · ${t.installment}`, r: spearman(points([t], metric, cats)) })).filter(a => a.r != null);
-export const episodePoints = (tables) => tables.flatMap(t => t.scores.map((y, k) => ({
-  x: Object.values(t.episodes[k]).reduce((s, [p, m]) => s + p - m, 0), y, label: `${t.title} · ${t.installment} · ep ${k + 1}` })));
 
 /** Least-squares line over the observed range. Gaps are in score points. */
 export function trend(pairs) {
@@ -37,5 +61,21 @@ export function trend(pairs) {
   const line = [Math.min(...xs), Math.max(...xs)].map(x => ({ x, y: estimate(x) }));
   const gaps = pairs.map(p => ({ ...p, fitted: estimate(p.x), gap: p.y - estimate(p.x) }))
     .sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap));
-  return { line, gaps };
+  return { line, gaps, r, estimate };
+}
+
+/** Compare a saved or draft installment against other shows, without extrapolating. */
+export function compareReview(archive, review, metric, cats) {
+  const name = s => s?.replace(/\s*\[DROPPED\]/i, '').trim().toLowerCase();
+  const others = archive.filter(t => name(t.show) !== name(review.show));
+  return points([review], metric, cats).map(p => {
+    const peers = points(others, metric, [p.category]);
+    const fit = trend(peers);
+    const result = { ...p, n: peers.length, r: fit?.r ?? null };
+    if (!fit) return { ...result, reason: peers.length < 3 ? 'Too few reviews' : 'No variation' };
+    if (p.x < fit.line[0].x || p.x > fit.line[1].x) return { ...result, reason: 'Outside ASP range' };
+    const fitted = fit.estimate(p.x);
+    if (fitted < 0 || fitted > 10) return { ...result, reason: 'Outside score range' };
+    return { ...result, fitted, gap: p.y - fitted };
+  });
 }
