@@ -5,7 +5,6 @@ import { fluidRadar, breakdown } from '../radar.js';
 import { aspsForShow } from '../asps.js';
 import { card, collapsible, bingeMeter, loading } from './common.js';
 import { gradeRank, gradeColor, gradeStyle, tagToInstallment } from '../grades.js';
-import { fingerprint } from '../epgraphs/fingerprint.js';
 import { episodeView } from '../epgraphs/index.js';
 
 export async function showView(root, name) {
@@ -18,6 +17,7 @@ export async function showView(root, name) {
   const insts = a.installments;
   let sel = 'all', focusEp = null, sceneOrder = 'episode';
   let hideScenes = false, overlayMode = false, showPrint = false;
+  let fingerprint;
   const catOverlays = [];
   let cum = 0; insts.forEach(i => { i.globalStart = cum; cum += i.episodes || 0; });
 
@@ -111,17 +111,37 @@ export async function showView(root, name) {
       : episodeView(items, { hideScenes, onPoint: openEpisode });
     const hideChk = h('input', { type: 'checkbox', checked: hideScenes, onChange: () => { hideScenes = hideChk.checked; draw(); } });
     const overChk = h('input', { type: 'checkbox', checked: useOverlay, disabled: sel !== 'all' || insts.length < 2, onChange: () => { overlayMode = overChk.checked; draw(); } });
+    const graphError = h('div', { class: 'small muted', role: 'alert', hidden: true });
     const controls = h('div', { class: 'row between mb', style: { gap: '12px' } },
       h('div', { class: 'row', style: { gap: '16px' } },
         h('label', { class: 'chk small' }, hideChk, 'hide favourite scenes'),
         showPrint ? null : h('label', { class: 'chk small' + (sel !== 'all' || insts.length < 2 ? ' muted' : '') }, overChk, 'overlay installments')),
-      h('button', { class: 'small fp-toggle', onClick: () => {
+      h('button', { class: 'small fp-toggle', onClick: async e => {
+        // Keep the optional graph out of the startup imports. A blocked
+        // module must leave the current graph and review usable.
+        const button = e.currentTarget;
+        if (!fingerprint) {
+          button.disabled = true;
+          button.textContent = 'Loading fingerprint…';
+          try {
+            ({ fingerprint } = await import('../epgraphs/episode-signature.js'));
+          } catch (error) {
+            if (!button.isConnected) return;
+            console.warn('Could not load the episode fingerprint', error);
+            button.disabled = false;
+            button.textContent = 'Retry fingerprint →';
+            graphError.textContent = 'Fingerprint unavailable. The episode graph is still available.';
+            graphError.hidden = false;
+            return;
+          }
+          if (!button.isConnected) return; // changed tab or left the review
+        }
         showPrint = !showPrint;
         draw();
         body.querySelector('.fp-toggle').focus({ preventScroll: true });
       } }, showPrint ? '← Episode graph' : 'Fingerprint →'));
     const epChart = collapsible('Episode scores', useOverlay ? 'installments overlaid' : '',
-      h('div', { class: 'col' }, controls, chartNode, episodeCells(cur)), { key: 'episodes' });
+      h('div', { class: 'col' }, controls, graphError, chartNode, episodeCells(cur)), { key: 'episodes' });
     sections.push(epChart);
 
     // ---- stats strip
