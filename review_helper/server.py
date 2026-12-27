@@ -5,7 +5,7 @@ from pathlib import Path
 
 from flask import Flask, jsonify, request, send_from_directory
 
-from . import analysis, config, music, pillars, renamer, reviews, scoring, wizard
+from . import analysis, config, furui, music, pillars, renamer, reviews, scoring, wizard
 from .config import ROOT
 from .database import Database, append_block, render_block
 from .scenes import parse_scenes
@@ -71,7 +71,6 @@ def set_config():
 # ---------------------------------------------------------------- library
 @app.get("/api/asps")
 def asps_api():
-    from . import furui
     return jsonify(furui.load(db().shows))
 
 @app.get("/api/dashboard")
@@ -188,7 +187,11 @@ def w_reviews():
     bounds = [0]
     for c in counts:
         bounds.append(bounds[-1] + int(c))
-    return jsonify(reviews.analyze_reviews(d.get("texts", []), bounds, d.get("names"), d.get("show_name", "")))
+    names, name = d.get("names"), d.get("show_name", "")
+    result = reviews.analyze_reviews(d.get("texts", []), bounds, names, name)
+    if "average_review" in d:
+        result["drafts"] = furui.draft_reviews(result["tallies"], bounds, names or [], name, d["average_review"])
+    return jsonify(result)
 
 
 @app.post("/api/wizard/rewatch")

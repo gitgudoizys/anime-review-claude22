@@ -141,6 +141,44 @@ def test_api_smoke():
     assert cal["seasons"] and cal["seasons"][0]["categories"][0]["matches"]
 
 
+def test_asp_review_pairs_use_the_correct_installment_and_category():
+    from review_helper.server import app
+    from review_helper import furui
+    from unittest.mock import patch
+
+    data = {"texts": ["asps1: sp++, main-\nasps2: sp-", "asps3: main+"],
+            "counts": [2, 1], "names": ["Season 1", "Movie 1"], "show_name": "Test",
+            "average_review": "=== Movie 1 === Main: 6/10\n=== Season 1 === Story / Plot: 8/10"}
+    client = app.test_client()
+    result = client.post("/api/wizard/reviews", json=data).get_json()
+    season, movie = result["drafts"]
+    assert season["cats"] == {"Story / Plot": 8}
+    assert movie["cats"] == {"Main": 6}
+    assert [e["Story / Plot"] for e in season["episodes"]] == [[2, 0], [0, 1]]
+    assert movie["episodes"][0]["Main"] == [1, 0]
+    assert movie["episodes"][0]["Story / Plot"] == [0, 0]
+    shows = parse_text("""NAME: Test
+| Installment | Score | Review |
++-------------+-------+--------+
+| Season 1 | 3/10 | |
++-------------+-------+--------+
+| Movie 1 | 2/10 | |
++-------------+-------+--------+
+| Average | 5/10 | === Movie 1 === Main: 6/10 |
+| | | === Season 1 === Story / Plot: 8/10 |
+""")
+    with patch.object(furui, "FILE") as archive:
+        archive.read_text.return_value = result["full_text"]
+        saved = furui.load(shows)
+        for original, draft in zip(saved, result["drafts"], strict=True):
+            assert original["complete"] and draft["complete"]
+            assert original["episodes"] == draft["episodes"] and original["cats"] == draft["cats"]
+        archive.read_text.return_value = result["full_text"].replace("asps2", "asps1")
+        assert not furui.load(shows)[0]["complete"]
+    data["texts"][0] = "asps1: sp+"
+    assert not client.post("/api/wizard/reviews", json=data).get_json()["drafts"][0]["complete"]
+
+
 def test_tally_text_matches_the_old_console_format():
     from review_helper.reviews import analyze_reviews
     text = "asps1: main-, sp-, np+, humor++, dia++-, char+, vis+-, enj+\nasps2: np+, humor+, dia++, char+, sound++"

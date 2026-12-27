@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { patterns, classify, reference } from '../web/js/epgraphs/archetypes.js';
-import { points, pearson, spearman, trend } from '../web/js/asps-math.js';
+import { points, pearson, spearman, trend, compareReview } from '../web/js/asps-math.js';
 import { runLength, splitRun } from '../web/js/dropped.js';
 
 test('each named shape can win, including an arc-driven profile and both fallback states', () => {
@@ -91,4 +91,27 @@ test('trend gaps, reversed ranks with ties, and undefined correlations', () => {
   assert.equal(trend(pairs.slice(1)), null);
   assert.equal(trend(pairs.map(p => ({ ...p, x: .1 }))), null);
   assert.equal(trend(pairs.map(p => ({ ...p, y: 7 }))), null);
+});
+
+test('ASP frequency uses both signs and weights each installment once, with its own Average review score', () => {
+  const table = { title: 'A', installment: 'Season 1', cats: { Story: 8, Humor: 3 }, scores: [2, 3],
+    episodes: [{ Story: [2, 1] }, { Story: [0, 1], Humor: [4, 0] }] };
+  const movie = { ...table, installment: 'Movie 1', episodes: [{ Story: [0, 0] }], cats: { Story: 5 } };
+  const tables = [table, movie, { ...table, complete: false }, { ...movie, cats: { Story: 12 } }];
+  assert.deepEqual(points(tables, 'total', ['Story', 'Humor']).map(p => [p.x, p.y]), [[2, 8], [0, 5]]);
+  assert.deepEqual(points(tables, 'net', ['Story']).map(p => p.x), [0, 0]);
+  assert.deepEqual(points(tables, 'count', ['Story']).map(p => p.x), [4, 0]);
+});
+
+test('compare a review to the same category in other shows, excluding all its seasons', () => {
+  const table = (show, x, y) => ({ show, cats: { A: y, B: 5 }, episodes: [{ A: [x, 0], B: [1, 0] }] });
+  const archive = [table('One', 0, 4), table('Two', 1, 6), table('Three', 2, 8),
+    table('Mine [DROPPED]', 1, 1), table('Mine', 2, 2)];
+  const [a, b] = compareReview(archive, table('mine', 1, 8), 'total', ['A', 'B']);
+  assert.deepEqual([a.n, a.r, a.fitted, a.gap], [3, 1, 6, 2]);
+  assert.equal(b.reason, 'No variation');
+  const check = (data, x) => compareReview(data, table('mine', x, 7), 'total', ['A'])[0];
+  assert.equal(check(archive, 3).reason, 'Outside ASP range');
+  assert.equal(check(archive.slice(1), 1).reason, 'Too few reviews');
+  assert.equal(check(archive, 2).gap, -1);
 });

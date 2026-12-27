@@ -2,9 +2,9 @@ import { h, clear, fmt, scorePill, scoreColor, toast, copyText, download, field,
 import { get, post, debounce } from '../api.js';
 import { chartBox, episodeChart, radarChart, mvpPie, nameColors, CATEGORIES, CAT_SHORT, pal } from '../charts.js';
 import { DotPlot } from '../dotplot.js';
+import { reviewComparison } from '../asps.js';
 import { card } from './common.js';
 
-const KEYS = ['main', 'sp', 'np', 'humor', 'fs', 'dia', 'wb', 'char', 'vis', 'sound', 'enj'];
 const lines = (t) => (t || '').split('\n').filter(x => x.trim() && x.trim() !== 'stop').length;
 
 // ------------------------------------------------------------------ step 5: music
@@ -51,9 +51,23 @@ export function step6(body, c) {
   const { S } = c;
   const tallies = S.installments.map(() => h('div', {}));
   const fullBox = h('div', {});
+  const reviewInput = () => ({ texts: S.reviews, counts: c.counts(), names: c.struct.names, show_name: S.name });
+  const comparison = h('div', { class: 'mt' });
+  const checkTrends = async () => {
+    const output = h('div', { class: 'mt' }, 'Checking trends…');
+    comparison.replaceChildren(output);
+    try {
+      const [{ drafts }, archive] = await Promise.all([
+        post('wizard/reviews', { ...reviewInput(), average_review: S.average_review }), get('asps'),
+      ]);
+      if (!drafts.length) output.textContent = 'Enter a category score under the matching installment heading first.';
+      else if (!archive.length) output.textContent = 'No ASP tables found in Furui.txt.';
+      else output.replaceChildren(reviewComparison(archive, drafts));
+    } catch (e) { output.textContent = 'Could not check ASP trends: ' + e.message; }
+  };
   const refresh = debounce(async () => {
     try {
-      const r = await post('wizard/reviews', { texts: S.reviews, counts: c.counts(), names: c.struct.names, show_name: S.name });
+      const r = await post('wizard/reviews', reviewInput());
       tallies.forEach((t, i) => { clear(t); r.tables.filter(x => x.installment_index === i).forEach(tb => t.append(
         h('div', { class: 'row between', style: { margin: '4px 0 6px' } }, h('span', { class: 'small muted' }, tb.title), h('button', { class: 'small', onClick: () => copyText(tb.text) }, 'Copy this table')), tallyTable(tb))); });
       clear(fullBox);
@@ -67,6 +81,7 @@ export function step6(body, c) {
     const t = await get('template', params);
     const txt = t[key]; const cur = setter.get();
     setter.set(cur.trim() ? cur.replace(/\s+$/, '') + '\n' + txt : txt); area.value = setter.get(); c.save(); area.focus(); refresh();
+    clear(comparison);
   };
   const cards = S.installments.map((_, i) => {
     const area = c.bind(S.reviews, i, { tag: 'textarea', rows: 10, placeholder: '{1} your thoughts on episode 1…\nmvp1: Hero. Villain\nasps1: sp, np, dia, wb, char, humor, sound, vis, fs, enj, main\n{2} …' }, refresh);
@@ -89,14 +104,16 @@ export function step6(body, c) {
   }, 450);
   const avgCard = card('Average review', 'category scores per season', avgArea,
     h('div', { class: 'row between mt' }, h('button', { class: 'small', onClick: () => insertTemplate(avgArea, 'average', { get: () => S.average_review, set: v => { S.average_review = v; } }, { names: c.struct.names.join('|') }) }, '＋ Insert category template'),
+      h('button', { class: 'small', onClick: checkTrends }, 'Check ASP trends'),
       h('label', { class: 'row small muted' }, 'Compare within ±', thr, thrL)),
-    h('div', { class: 'mt' }, calOut));
-  body.append(h('div', { class: 'col' }, ...cards, h('div', { class: 'card flat' }, fullBox), avgCard));
+    comparison, h('div', { class: 'mt' }, calOut));
+  body.append(h('div', { class: 'col', onInput: e => { if (e.target.tagName === 'TEXTAREA') clear(comparison); } },
+    ...cards, h('div', { class: 'card flat' }, fullBox), avgCard));
   refresh(); cal();
 }
 
 function tallyTable(tb) {
-  return h('table', { class: 'tally' }, h('tr', {}, h('th', {}, `Episodes ${tb.start}–${tb.end}`), KEYS.map(k => h('th', {}, k))),
+  return h('table', { class: 'tally' }, h('tr', {}, h('th', {}, `Episodes ${tb.start}–${tb.end}`), tb.keys.map(k => h('th', {}, k))),
     tb.rows.map(r => h('tr', { class: r.label === 'OVR' ? 'ovr' : '' }, h('td', { style: { textAlign: 'left' } }, r.label),
       r.cells.map(x => h('td', { class: x.plus && x.minus ? 'pm' : x.plus ? 'p' : x.minus ? 'm' : '' }, x.text)))));
 }

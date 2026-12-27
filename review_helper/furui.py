@@ -2,7 +2,7 @@
 import re
 from difflib import SequenceMatcher
 from pathlib import Path
-from .analysis import analyze_show
+from .analysis import analyze_show, parse_categories
 
 FILE = Path(__file__).resolve().parent.parent / "Furui.txt"
 COLUMNS = {"main": "Main", "sp": "Story / Plot", "np": "Non-plot", "humor": "Humor", "humour": "Humor",
@@ -26,12 +26,14 @@ def parse(text):
         if line.startswith("* "):
             name, table = line[2:].strip(), None
             continue
-        head = re.match(r"((?:Season|Movie|OVA) \d+)\s*\(episodes (\d+) to \d+\)", line)
+        head = re.match(r"((?:Season|Movie|OVA) \d+)\s*\(episodes (\d+) to (\d+)\)", line)
         if head:
             # numbering restarting at 1 with no new heading means the show's name is missing
             if head[2] == "1" and any(t["name"] == name for t in tables):
                 name = None
-            table = {"name": name, "installment": head[1], "episodes": [], "ovr": None}
+            table = {"name": name, "installment": head[1], "episodes": [], "ovr": None,
+                     "expected": range(int(head[2]), int(head[3]) + 1), "numbers": []}
+            columns = []
             tables.append(table)
             continue
         parts = [p.strip() for p in line.split("|")]
@@ -45,6 +47,7 @@ def parse(text):
                 table["ovr"] = cells
             else:
                 table["episodes"].append(cells)
+                table["numbers"].append(int(parts[0][4:]) if parts[0][4:].isdigit() else None)
     return tables
 
 
@@ -60,6 +63,22 @@ def find(name, shows):
     return best if best and ratio(best) > 0.85 else None
 
 
+def draft_reviews(tallies, bounds, names, show_name, average_review):
+    """Use the same category names and installment labels as the saved archive."""
+    sections = parse_categories(average_review)
+    drafts = []
+    for label, start, end in zip(names, bounds, bounds[1:]):
+        cats = sections.get(label, {})
+        if not cats or start == end:
+            continue
+        episodes = [{COLUMNS[k]: pair for k, pair in tallies.get(ep, {}).items()}
+                    for ep in range(start + 1, end + 1)]
+        drafts.append({"show": show_name, "title": show_name, "installment": label,
+                       "episodes": episodes, "complete": all(episodes),
+                       "cats": {c: v["score"] for c, v in cats.items()}})
+    return drafts
+
+
 def load(database_shows):
     if not FILE.exists():
         return []
@@ -67,6 +86,9 @@ def load(database_shows):
     known = [analyze_show(s) for s in database_shows]
     out = []
     for table in tables:
+        numbers = table["numbers"]
+        complete = (len(numbers) == len(set(numbers)) == len(table["expected"])
+                    and all(n in table["expected"] for n in numbers))
         show, inst = find(table["name"], known), None
         if show:
             inst = next((i for i in show["installments"] if i["installment"] == table["installment"]), None)
@@ -78,11 +100,14 @@ def load(database_shows):
         found = ((show or {}).get("average") or {}).get("categories", {}).get(label, {}) if inst else {}
         mismatch = []
         for column, value in (table["ovr"] or {}).items():
+            if any(column not in e for e in table["episodes"]):
+                mismatch.append(f"{column}: missing cells, category skipped")
+                continue
             total = [sum(e[column][k] for e in table["episodes"]) for k in (0, 1)]
             if total != value:
-                mismatch.append(f"{column}: rows add to {total[0]}/{total[1]}, OVR says {value[0]}/{value[1]}")
+                mismatch.append(f"{column}: rows add to {total[0]}/{total[1]}, OVR says {value[0]}/{value[1]} (episode rows used)")
         out.append({"show": show["name"] if show else None, "title": show["title"] if show else table["name"] or "Unnamed table",
-                    "installment": label, "episodes": table["episodes"], "mismatch": mismatch,
+                    "installment": label, "episodes": table["episodes"], "complete": complete, "mismatch": mismatch,
                     "scores": inst["scores"] if inst and len(inst["scores"]) == len(table["episodes"]) else [],
                     "cats": {c: v["score"] for c, v in found.items() if v.get("score") is not None}})
     return out
